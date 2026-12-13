@@ -1912,19 +1912,30 @@ function rollUpgrades(){
 /* ================================================================
    ★ 每周维护区 ★   文件内搜索「每周维护区」即可定位
    每周只改下面两个常量，其余代码完全不用动：
-     1) WEEKLY_BEST —— 本周最佳的姓名 / 分数 / 时间 / 击杀 / 日期
+     1) WEEKLY_BEST —— 全站最高分的姓名 / 分数 / 时间 / 击杀 / 日期
+        （v10.4.3 起：排行榜可连通时会自动拉取线上第一名覆盖显示）
      2) CHANGELOG   —— 在最前面追加一条版本记录
    改完保存 index.html → 提交 GitHub → Cloudflare Pages 自动部署，
    无需改数据库、无需重新部署 Functions、无需清缓存以外的操作。
    ================================================================ */
+/* v10.4.3：全站最高分来自线上排行榜 /api/scores（2026-11-28 记录） */
 const WEEKLY_BEST = {
-  name:  '高一航',
-  score: 1755426,
-  time:  '24:32',
-  kills: 5759,
-  date:  '11.20'
+  name:  '手机端土豆',
+  score: 2000000,
+  time:  '27:20',
+  kills: 6709,
+  date:  '11.28'
 };
 const CHANGELOG = [
+  { v:'v10.4.3', d:'12.13', t:'切枪、最高记录与教程', items:[
+    '武器箱不再强行切枪：第一次捡到新枪才自动装备，重复箱只补弹药（经验 + 分数），手上的枪不会被打断',
+    '开场「最高记录」页升级：显示全站第一名（含分数 / 时间 / 击杀 / 日期），排行榜连通时自动拉取线上第一名覆盖，断网回落内置纪录',
+    '当前纪录更新为 手机端土豆 · 2,000,000 分 · 27:20 · 6709 击杀',
+    '修复教程卡死：升级引导原来永远不会触发，导致后面的冲刺 / 大招 / 换枪 / 进化 / 手册提示全部堵住',
+    '换枪与武器箱引导拆成两条，并新增「武器箱不自动切枪」说明；气泡指向真实按钮位置',
+    '手册与键位速查同步新规则：换枪只在主动操作时发生',
+    '保持轻量渲染：无新增常驻动画，最高记录同步只在面板打开时请求一次'
+  ]},
   { v:'v10.4.2', d:'11.22', t:'详细新手引导', items:[
     '新增「🎓 新手课堂」：代码绘制的 HUD 图解，14 项逐条说明，点图中色块可跳转',
     '新增「⌨ 键位速查」：移动/瞄准/开火/冲刺/大招/换枪/选卡/暂停等完整桌面与触屏对照表',
@@ -3067,6 +3078,7 @@ function levelUpCheck(){
 }
 function applyUpgrade(u){
   const p=player;
+  tutUpgPicked++;
   p.upg[u.id]=(p.upg[u.id]||0)+1;
   u.a(p);
   pendingLevels--;
@@ -3154,7 +3166,7 @@ function radialMove(x,y){
 function equipWeapon(w){
   const p=player;
   if(!p||!p.alive||w===p.weapon||!p.unlocked[w]) return;
-  p.weapon=w; p.weaponFlash=1;
+  p.weapon=w; p.weaponFlash=1; tutSwapped++;
   p.swapT=0.12;                       // 上膛：120ms 内可开火但首发射速降低
   p.fireCd=Math.max(p.fireCd, fireInterval()*0.35);
   const nw=WEAPONS[w];
@@ -3651,25 +3663,32 @@ const TUT=[
    when:()=>tutMoved>90, done:()=>tutAimed>=2, max:11, anchor:'right'},
   {id:'kill', text:'击杀敌人掉落经验结晶', sub:'走近即可拾取（有吸附）· 对应绿色经验条',
    when:()=>tutAimed>=1, done:()=>kills>=1, max:12, anchor:'top'},
-  {id:'upg',  text:'升级三选一 · 按 1 / 2 / 3', sub:'绿字是收益、红字是代价；手机直接点卡片',
-   when:()=>state===ST.LEVEL, done:()=>false, max:20, anchor:'top'},
+  /* v10.4.3 修正：这条原来写成 when:()=>state===ST.LEVEL，但 updateTutorial 在
+     state!==ST.PLAYING 时直接 return —— 条件永远不成立，队列卡在这里，
+     后面 dash / ult / swap / evo / manual 全部被堵死。改成「升过一次级就提示」。 */
+  {id:'upg',  text:'经验快满了 · 升级会弹三选一', sub:'按 1 / 2 / 3 或直接点卡片 · 绿字是收益、红字是代价',
+   when:()=>player && player.xp>=player.xpNeed*0.6, done:()=>tutUpgPicked>0, max:9, anchor:'top'},
   {id:'dash', text:'冲刺：Shift / 右键 / 移动区双击', sub:'手机点底部 ⇢ 键 · 有 0.18 秒无敌帧',
    when:()=>time>45 && enemies.length>=4, done:()=>tutDashed>=1, max:18, anchor:'dash'},
   {id:'ult',  text:'大招已充能 · 按 Q 释放', sub:'手机点右下 ✸ 键 · 清空全场弹幕并范围伤害',
    when:()=>player && player.ult>=player.ultMax*0.98, done:()=>tutUlted>=1, max:15, anchor:'ult'},
+  {id:'box',  text:'武器箱：首次拿到会自动装备', sub:'已经有这把枪时只补弹药 · 不会再强行切枪',
+   when:()=>player && player.unlocked.filter(Boolean).length>1, done:()=>tutBoxSeen>=1, max:11, spot:'weapon'},
   {id:'swap', text:'换枪：按 E 循环切换', sub:'手机短按 ⋔ 循环 · 长按弹出四扇区轮盘',
-   when:()=>player && player.unlocked.filter(Boolean).length>1, done:()=>false, max:11, anchor:'top'},
+   when:()=>player && player.unlocked.filter(Boolean).length>1, done:()=>tutSwapped>0, max:12, anchor:'swap'},
   {id:'evo',  text:'武器可进化', sub:'左下角进度条：前段需专属被动，后段靠累计击杀',
    when:()=>{const e=evolutionProgress(); return !!(e&&e.hasP&&e.k>0.5);},
    done:()=>tutEvoSeen>=1, max:16, anchor:'top'},
-  {id:'manual', text:'想再看？菜单 → 🎓 新手课堂', sub:'含 HUD 图解与完整键位速查 · Esc / P 暂停 · Tab 跳过引导',
-   when:()=>time>70, done:()=>false, max:9, anchor:'top'}
+  {id:'manual', text:'想再看？Esc 暂停 → 🎓 新手课堂', sub:'含 HUD 图解与完整键位速查 · Tab 跳过引导',
+   when:()=>time>75, done:()=>false, max:10, anchor:'top'}
 ];
 let tutQueue=[], tutActive=null, tutDoneSet={};
-let tutMoved=0, tutAimed=0, tutDashed=0, tutUlted=0, tutEvoSeen=0;
+let tutMoved=0, tutAimed=0, tutDashed=0, tutUlted=0, tutEvoSeen=0,
+    tutUpgPicked=0, tutSwapped=0, tutBoxSeen=0, tutHeadWait=0;
 function tutReset(){
   tutQueue=[]; tutActive=null; tutDoneSet={};
   tutMoved=0; tutAimed=0; tutDashed=0; tutUlted=0; tutEvoSeen=0;
+  tutUpgPicked=0; tutSwapped=0; tutBoxSeen=0; tutHeadWait=0;
 }
 function tutEnabled(){
   // 老玩家（已完成 3 局）默认跳过；新手课堂里可一键「重看引导」，
@@ -3696,11 +3715,27 @@ function updateTutorial(dt){
     }
     return;
   }
+  /* v10.4.3：队列按顺序推进，但不再"无限等"。
+     某一条的前置条件可能这局一直不满足（比如没敌人时等不来冲刺），
+     原来会把它后面的换枪 / 武器箱 / 手册提示全堵死。现在每条最多等
+     t.wait 秒（默认 24），超时就跳过，保证教程一定能走完。 */
+  if(tutQueue.length){
+    const head=tutQueue[0];
+    if(!tutDoneSet[head.id] && !head.when()){
+      tutHeadWait+=dt;
+      if(tutHeadWait>(head.wait||24)){
+        tutDoneSet[head.id]=1; tutQueue.shift(); tutHeadWait=0;
+        return updateTutorial(0);
+      }
+    } else {
+      tutHeadWait=0;
+    }
+  }
   while(tutQueue.length){
     const t=tutQueue[0];
     if(tutDoneSet[t.id]){ tutQueue.shift(); continue; }
-    if(t.when()){ tutQueue.shift(); tutActive={...t, life:t.max}; return; }
-    break;   // 按顺序推进，前面的没触发就不看后面的
+    if(t.when()){ tutQueue.shift(); tutActive={...t, life:t.max}; tutHeadWait=0; return; }
+    break;
   }
 }
 function tutNotify(kind){
@@ -4108,18 +4143,38 @@ function update(dt){
         ring(p.x,p.y,320,[190,140,255],0.7); flashScreen=Math.max(flashScreen,0.16);
       }
       else if(g.type===5){
-        /* 武器箱：解锁并换枪。给足反馈——清场环 + 短顿帧 + 专属音色 */
+        /* 武器箱（v10.4.3 重做）
+           旧逻辑：只要拾取就 player.weapon=wid —— 哪怕这把枪早就解锁了，
+           战斗中就会频繁自动切枪、打断手感。
+           新规则：
+             ① 首次拾到「未解锁」的武器 → 解锁并自动装备（这次切换有意义）
+             ② 已拥有该武器的重复箱 → 不切枪，只给一份补给（经验 + 分数），
+                要换枪时按 E / 长按 ⋔ 自己切，节奏完全由玩家掌握 */
         const wid=(g.val|0)%WEAPONS.length;
-        const isNew=!player.unlocked[wid];
-        player.unlocked[wid]=1;
-        player.weapon=wid; player.weaponFlash=1;
         const nw=WEAPONS[wid];
-        addText(g.x,g.y-18, (isNew?'解锁 ':'切换 ')+nw.name, nw.col, 22, 1.5, true);
+        const isNew=!player.unlocked[wid];
+        if(isNew){
+          player.unlocked[wid]=1;
+          player.weapon=wid; player.weaponFlash=1;
+          player.swapT=Math.max(player.swapT,0.08);
+          addText(g.x,g.y-18,'解锁 '+nw.name, nw.col, 22, 1.5, true);
+          flashScreen=Math.max(flashScreen,0.22); hitStop=Math.max(hitStop,0.05);
+          Audio_.tone({type:'triangle',f1:420,f2:1180,dur:0.26,gain:0.10,atk:0.008});
+          setTimeout(()=>Audio_.tone({type:'sine',f1:880,f2:1320,dur:0.22,gain:0.08,atk:0.01}),130);
+        } else {
+          /* 重复箱：折算成经验 + 分数，绝不打断当前武器 */
+          const bonusXp=Math.max(12, Math.round(player.xpNeed*0.18));
+          player.xp+=bonusXp;
+          const bonusScore=Math.round(120+wave*30);
+          score+=bonusScore;
+          tutBoxSeen++;
+          addText(g.x,g.y-18,'已有 '+nw.name+' · 弹药补给',[170,235,255],18,1.4,true);
+          addText(g.x,g.y+4,'+'+bonusXp+' EXP · +'+bonusScore,[140,255,210],15,1.2);
+          Audio_.tone({type:'sine',f1:560,f2:780,dur:0.18,gain:0.07,atk:0.008});
+        }
         ring(p.x,p.y,200,nw.col,0.55);
         emit(p.x,p.y,26,{smin:60,smax:260,lmin:.3,lmax:.7,sizmin:1.6,sizmax:3.6,col:nw.col,drag:2.4});
-        flashScreen=Math.max(flashScreen,0.22); hitStop=Math.max(hitStop,0.05);
-        Audio_.tone({type:'triangle',f1:420,f2:1180,dur:0.26,gain:0.10,atk:0.008});
-        if(isNew) setTimeout(()=>Audio_.tone({type:'sine',f1:880,f2:1320,dur:0.22,gain:0.08,atk:0.01}),130);
+        levelUpCheck();
       }
       else { player.xp+=g.val; addText(g.x,g.y-10,'+'+g.val,[140,255,210],14,0.5); Audio_.pickup(); }
       if(challenge && challenge.type==='gem' && !challenge.done) challengeProgress(1);
@@ -4596,6 +4651,11 @@ function fmtTime(t){
   const m=Math.floor(t/60), s=Math.floor(t%60);
   return (m<10?'0':'')+m+':'+(s<10?'0':'')+s;
 }
+/* v10.4.3：分数千分位，最高记录面板用 */
+function fmtNum(n){
+  const v=Math.round(Number(n)||0);
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+}
 const barGradCache=new Map();
 
 /* ============================================================
@@ -4653,7 +4713,7 @@ const GUIDE_ITEMS=[
    keys:'被动显示 · R 重开（结算时）', touch:'被动显示'},
   {id:'weapon', n:7, name:'当前武器 / 换枪提示', en:'WEAPON', color:'#8fe6ff',
    where:'右上角仪表组 · 下半',
-   desc:'显示当前武器名称与特性标签。共有脉冲步枪、散射炮、贯穿长枪、蜂群导弹四把，靠捡武器箱解锁；每把都有专属被动与进化形态。',
+   desc:'显示当前武器名称与特性标签。共有脉冲步枪、散射炮、贯穿长枪、蜂群导弹四把，靠捡武器箱解锁；每把都有专属被动与进化形态。v10.4.3 起：只有第一次捡到某把枪才会自动装备，重复箱只补弹药，不再打断你的武器。',
    keys:'按 E 循环换枪', touch:'点左下 ⋔ 键，或长按弹出四扇区轮盘滑动选择'},
   {id:'challenge', n:8, name:'限时挑战', en:'CHALLENGE', color:'#ffb45a', cond:true,
    where:'右侧中部面板',
@@ -4670,7 +4730,7 @@ const GUIDE_ITEMS=[
    keys:'按 Q', touch:'点右下 ✸ 键'},
   {id:'swapBtn', n:11, name:'换枪键 / 武器轮盘', en:'SWAP', color:'#c88bff',
    where:'屏幕底部左侧 ⋔ 键',
-   desc:'短按循环切换到下一把已解锁武器；长按会弹出四扇区轮盘，拖到目标武器后松手直接选中，不用反复按。',
+   desc:'短按循环切换到下一把已解锁武器；长按会弹出四扇区轮盘，拖到目标武器后松手直接选中，不用反复按。换枪只在你主动操作时发生——武器箱不会再强行切走你手上的枪。',
    keys:'按 E 短按循环', touch:'短按 ⋔ 循环 · 长按 ⋔ 开轮盘'},
   {id:'evo', n:12, name:'武器进化进度', en:'EVOLUTION', color:'#ffd36e', cond:true,
    where:'左下角长条',
@@ -4699,7 +4759,7 @@ const KEY_GROUPS=[
   {g:'战斗动作', rows:[
     ['冲刺（无敌帧）', '<span class="k">Shift</span> / 鼠标右键 / 移动区双击', '点底部 ⇢ 键，或左屏快速双击'],
     ['大招 · 超新星', '<span class="k">Q</span>（需充能满）', '点右下 ✸ 键'],
-    ['换枪', '<span class="k">E</span> 短按循环', '短按 ⋔ 循环；长按开轮盘滑动选择'],
+    ['换枪', '<span class="k">E</span> 短按循环', '短按 ⋔ 循环；长按开轮盘滑动选择（武器箱不会自动切枪）'],
     ['升级选卡', '<span class="k">1</span> <span class="k">2</span> <span class="k">3</span>', '直接点选卡片'],
     ['拾取经验结晶', '走近即可（有吸附）', '走近即可（有吸附）']
   ]},
@@ -4978,6 +5038,7 @@ function drawHUD(){
     if(t.anchor==='left'){ ax=W*0.22; ay=H*0.40; }
     else if(t.anchor==='right'){ ax=W*0.78; ay=H*0.40; }
     else if(t.anchor==='dash'){ ax=DASH_BTN.x; ay=DASH_BTN.y-92; }
+    else if(t.anchor==='swap'){ ax=SWAP_BTN.x; ay=SWAP_BTN.y-96; }
     else if(t.anchor==='ult'){ ax=ULT_BTN.x; ay=ULT_BTN.y-92; }
     let sp=null;
     if(t.spot && HUD_SPOTS[t.spot]){
@@ -5623,19 +5684,7 @@ function showWeeklyBest(){
   weeklyOpen=true; state=ST.MENU;
   const w=WEEKLY_BEST;
   showUI(`
-    <div class="sectionCap">WEEKLY HIGHLIGHT</div>
-    <h1 style="font-size:clamp(26px,4vw,38px);letter-spacing:.18em;margin-top:8px">本 周 最 佳</h1>
-    <div class="energyLine"></div>
-    <canvas id="weeklyIcon" class="wkIco" width="78" height="78"></canvas>
-    <div class="wkName">${escHtml(w.name)}</div>
-    <div class="wkSub">本周最佳：${escHtml(w.name)} &nbsp;·&nbsp; WEEKLY CHAMPION &nbsp;·&nbsp; ${escHtml(w.date)}</div>
-    <div class="wkGrid">
-      <div class="wkCell"><span class="k">分数</span><span class="v">${w.score}</span><span class="u">分</span></div>
-      <div class="wkCell"><span class="k">坚持时间</span><span class="v">${escHtml(w.time)}</span><span class="u">分:秒</span></div>
-      <div class="wkCell"><span class="k">击杀数</span><span class="v">${w.kills}</span><span class="u">击杀</span></div>
-      <div class="wkCell"><span class="k">日期</span><span class="v">${escHtml(w.date)}</span><span class="u">本周</span></div>
-    </div>
-    <div class="hint">每周更新一次 · 由 ${escHtml(AUTHOR.studio)} 记录</div>
+    <div class="sectionCap">WORLD RECORD</div> <h1 style="font-size:clamp(26px,4vw,38px);letter-spacing:.18em;margin-top:8px">最 高 记 录</h1> <div class="energyLine"></div> <canvas id="weeklyIcon" class="wkIco" width="78" height="78"></canvas> <div class="wkName" id="weeklyName">${escHtml(w.name)}</div> <div class="wkSub">全站最高：${escHtml(w.name)} · WORLD TOP 1 · ${escHtml(w.date)}</div> <div class="wkGrid"> <div class="wkCell"><span class="k">分数</span><span class="v" id="weeklyScore">${fmtNum(w.score)}</span><span class="u">分</span></div> <div class="wkCell"><span class="k">坚持时间</span><span class="v" id="weeklyTime">${escHtml(w.time)}</span><span class="u">分:秒</span></div> <div class="wkCell"><span class="k">击杀数</span><span class="v" id="weeklyKills">${fmtNum(w.kills)}</span><span class="u">击杀</span></div> <div class="wkCell"><span class="k">日期</span><span class="v" id="weeklyDate">${escHtml(w.date)}</span><span class="u">纪录</span></div> </div> <div class="hint" id="weeklySrc">数据来源：在线排行榜 · 断网时显示内置纪录</div>
     <div style="margin-top:14px">
       <button id="btnWeeklyStart">▶&nbsp; 进 入 游 戏</button>
       <button class="ghost" id="btnWeeklyMenu">主 菜 单</button>
@@ -5648,6 +5697,43 @@ function showWeeklyBest(){
     <div class="hint" style="margin-top:10px">点击空白处返回主菜单</div>
   `);
   paintBrandIcon(document.getElementById('weeklyIcon'),0);
+  refreshWeeklyFromNet();
+}
+/* v10.4.3：最高记录以线上排行榜第一名准，拉取成功就覆盖内置值；
+   失败 / 离线时静默保留内置记录，绝不显示错误数据。 */
+function applyWeeklyRecord(rec){
+  if(!rec) return;
+  const q=id=>document.getElementById(id);
+  const nm=q('weeklyName'), sc=q('weeklyScore'), tm=q('weeklyTime'),
+        kl=q('weeklyKills'), dt=q('weeklyDate'), src=q('weeklySrc');
+  if(nm) nm.textContent=rec.name||WEEKLY_BEST.name;
+  if(sc) sc.textContent=fmtNum(rec.score||0);
+  if(tm) tm.textContent=rec.time||'--:--';
+  if(kl) kl.textContent=fmtNum(rec.kills||0);
+  if(dt) dt.textContent=rec.date||'';
+  if(src){
+    src.innerHTML='数据来源：在线排行榜 TOP 1'+(rec.total?' · 共 '+rec.total+' 条战绩':'')+' · 实时同步';
+    src.style.color='#9ff6ff';
+  }
+}
+function refreshWeeklyFromNet(){
+  if(typeof fetch!=='function') return;
+  lbFetch(LB_API+'?mode=all&diff=all&limit=1').then(d=>{
+    if(!d||!d.ok||!Array.isArray(d.items)||!d.items.length) return;
+    const t=d.items[0];
+    if(!(t&&t.score>0)) return;
+    applyWeeklyRecord({
+      name: cleanLbName(t.name)||'匿名驾驶员',
+      score: t.score,
+      time: fmtTime(t.seconds||0),
+      kills: t.kills||0,
+      date: (function(ts){
+        const dd=new Date((ts||0)*1000);
+        return (dd.getMonth()+1)+'.'+dd.getDate();
+      })(t.created_at),
+      total: d.total
+    });
+  }).catch(()=>{});
 }
 function closeWeekly(){ weeklyOpen=false; refreshMenu(); }
 
@@ -5671,7 +5757,7 @@ function showChangelog(from){
     </div>
     <div style="margin-top:12px">
       <button class="ghost" id="btnLogBack">返 回</button>
-      <button class="ghost" id="btnLogWeekly">🏅 本 周 最 佳</button>
+      <button class="ghost" id="btnLogWeekly">🏅 最 高 记 录</button>
     </div>
   `);
 }
@@ -5848,7 +5934,7 @@ function refreshMenu(){
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.4.2 · 引导版</b></span>
+      <span>BUILD <b>v10.4.3 · 引导版</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
       <span id="lbNet">排行榜 <b>检测中</b></span>
@@ -5863,7 +5949,7 @@ function refreshMenu(){
       <button class="ghost" id="btnHelp" style="padding:7px 14px;font-size:13px">如 何 操 作</button>
       <button class="ghost" id="btnCtl" style="padding:7px 14px;font-size:13px">操 作 设 置</button>
       <button class="ghost" id="btnLb" style="padding:7px 14px;font-size:13px">🏆 排 行 榜</button>
-      <button class="ghost" id="btnWeekly" style="padding:7px 14px;font-size:13px">🏅 本 周 最 佳</button>
+      <button class="ghost" id="btnWeekly" style="padding:7px 14px;font-size:13px">🏅 最 高 记 录</button>
       <button class="ghost" id="btnChangelog" style="padding:7px 14px;font-size:13px">📋 更 新 日 志</button>
       <button class="ghost" id="btnGuide" style="padding:7px 14px;font-size:13px">🎓 新 手 课 堂</button>
     </div>
@@ -6037,14 +6123,14 @@ const HELP_PAGES=[
   {t:'瞄准与开火', ico:'◎', d:'鼠标移动瞄准，左键/空格开火。手机端右屏按住瞄准即自动开火，松手会保留最后朝向继续射击。'},
   {t:'辅助瞄准', ico:'⊕', d:'准星靠近敌人时产生吸附，可在"操作设置"中调为 关/低/中/高。摇杆推得越满吸附越弱。'},
   {t:'冲刺', ico:'⇢', d:'Shift / 右键 / 底部冲刺键。有 0.18 秒无敌帧。手机端也可在移动区快速双击触发。'},
-  {t:'换枪', ico:'⋔', d:'E 键循环切换。手机端长按换枪键弹出轮盘，拖到目标武器后松手选中。换枪有 0.12 秒上膛。'},
+  {t:'换枪与武器箱', ico:'⋔', d:'E 键循环切换；手机短按换枪键循环，长按弹出轮盘拖选。换枪有 0.12 秒上膛。武器箱：第一次捡到新枪会自动装备，之后捡到已拥有的枪只补弹药（经验 + 分数），不会再强行切走你手上的武器。'},
   {t:'大招 · 超新星', ico:'✸', d:'击杀积攒能量，满后按 Q 或点击大招键释放，清空全场弹幕并造成范围伤害。'},
   {t:'升级与变异', ico:'◈', d:'升级时三选一。除数值词条外还有"变异"词条——带正面与代价，会改变打法而非只是改数字。'},
   {t:'武器进化', ico:'★', d:'持有武器专属被动并累计足够击杀后，三选一会强制出现进化选项，武器机制发生质变。'},
   {t:'敌人词缀', ico:'▣', d:'敌人头顶图标表示词缀：装甲/迅捷/易爆/裂变/汲取/相位，每种需要不同应对。'},
   {t:'限时挑战', ico:'⏱', d:'每隔一段时间发布目标，限时完成可获得升级、经验、武器箱等奖励。'},
   {t:'HUD 界面图解', ico:'▦', d:'左上角仪表从上到下依次是：红色血量条、蓝色护盾条（有护盾才出现）、绿色经验条、金色大招充能条。正上方是波次与时间，右上角是分数与当前武器，底部三个圆键分别是换枪 ⋔ / 冲刺 ⇢ / 大招 ✸。想逐条看图，去菜单「🎓 新手课堂」。'},
-  {t:'完整键位速查', ico:'⌨', d:'移动 WASD / 方向键，瞄准鼠标，开火左键或空格，冲刺 Shift / 右键 / 移动区双击，大招 Q，换枪 E，选卡 1/2/3，暂停 Esc / P，跳过引导 Tab，静音 M，重开 R。手机端左右双摇杆 + 底部三键。完整对照表在菜单「🎓 新手课堂 → ⌨ 键位速查」。'}
+  {t:'完整键位速查', ico:'⌨', d:'移动 WASD / 方向键，瞄准鼠标，开火左键或空格，冲刺 Shift / 右键 / 移动区双击，大招 Q，换枪 E，选卡 1/2/3，暂停 Esc / P，跳过引导 Tab，静音 M，重开 R。手机端左右双摇杆 + 底部三键。武器箱首次解锁会自动装备，重复箱只补弹药不切枪。完整对照表在菜单「🎓 新手课堂 → ⌨ 键位速查」。'}
 ];
 let helpPage=0;
 function showHelp(i){
@@ -6186,7 +6272,7 @@ function showGameOver(){
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.4.2';
+const LB_API='/api/scores', LB_VER='10.4.3';
 let runId='', lastRun=null, lbOpen=false;
 let lbProbeDone=false, lbOnline=null, lbReqToken=0;
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
