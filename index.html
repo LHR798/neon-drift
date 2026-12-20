@@ -1927,6 +1927,11 @@ const WEEKLY_BEST = {
   date:  '11.28'
 };
 const CHANGELOG = [
+  { v:'v10.4.4', d:'12.20', t:'修复菜单排行榜状态卡在「检测中」', items:[
+    '修复：主菜单页脚「排行榜 检测中」永远不变的问题——每次重新渲染菜单都会把状态写回初始文案，而探测只跑一次，导致状态再也不更新',
+    '现在探测结果会记住（已连接 / 未连接 / 本机模式），菜单每次重绘后立即回填，只有真正还没探测完时才显示「检测中」',
+    '顺带：断网 / 本地打开时菜单会正确显示「本机模式」，不再误导为一直在检测'
+  ]},
   { v:'v10.4.3', d:'12.13', t:'切枪、最高记录与教程', items:[
     '武器箱不再强行切枪：第一次捡到新枪才自动装备，重复箱只补弹药（经验 + 分数），手上的枪不会被打断',
     '开场「最高记录」页升级：显示全站第一名（含分数 / 时间 / 击杀 / 日期），排行榜连通时自动拉取线上第一名覆盖，断网回落内置纪录',
@@ -5934,10 +5939,10 @@ function refreshMenu(){
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.4.3 · 引导版</b></span>
+      <span>BUILD <b>v10.4.4 · 引导版</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
-      <span id="lbNet">排行榜 <b>检测中</b></span>
+      <span id="lbNet">排行榜 <b>${lbNetLabel}</b></span>
       <span class="contact" id="btnContact">📱 抖音 <b>${escHtml(AUTHOR.douyin)}</b></span>
     </div>
     <div style="margin-top:14px">
@@ -6272,9 +6277,9 @@ function showGameOver(){
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.4.3';
+const LB_API='/api/scores', LB_VER='10.4.4';
 let runId='', lastRun=null, lbOpen=false;
-let lbProbeDone=false, lbOnline=null, lbReqToken=0;
+let lbProbeDone=false, lbOnline=null, lbReqToken=0, lbNetLabel='检测中';
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
 
 function newRunId(){
@@ -6356,15 +6361,23 @@ function recordRun(){
     lbUpdateStatus();
   });
 }
-/* 菜单只探测一次连通性，用来显示"已连接 / 本机模式" */
+/* 菜单只探测一次连通性，用来显示"已连接 / 本机模式"。
+   v10.4.4 修复：主菜单每次重新渲染都会把 #lbNet 写回"检测中"，
+   而 lbProbeDone 已经为 true 不会再探测 → 状态永远停在"检测中"。
+   现在把最近一次探测到的文案存进 lbNetLabel，渲染后立刻写回去。 */
+function lbNetPaint(){
+  const el=document.getElementById('lbNet');
+  if(el) el.innerHTML='排行榜 <b>'+lbNetLabel+'</b>';
+}
+function lbSetNet(t){ lbNetLabel=t; lbNetPaint(); }
 function lbProbe(){
+  lbNetPaint();                       // 重新渲染菜单后补回上次的结果
   if(lbProbeDone||typeof fetch!=='function') return;
   lbProbeDone=true;
-  const set=t=>{ const el=document.getElementById('lbNet');
-    if(el) el.innerHTML='排行榜 <b>'+t+'</b>'; };
+  lbSetNet('检测中');
   lbFetch(LB_API+'?health=1').then(d=>{
-    lbOnline=!!(d&&d.ok); set(lbOnline?'已连接':'未连接');
-  }).catch(()=>{ lbOnline=false; set('本机模式'); });
+    lbOnline=!!(d&&d.ok); lbSetNet(lbOnline?'已连接':'未连接');
+  }).catch(()=>{ lbOnline=false; lbSetNet('本机模式'); });
 }
 const LB_MODE_LABEL={standard:'标准',quick:'速通'};
 const LB_DIFF_LABEL={casual:'休闲',standard:'标准',hard:'硬核'};
