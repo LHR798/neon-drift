@@ -32,3 +32,23 @@ CREATE INDEX IF NOT EXISTS idx_scores_name ON scores(name, score DESC);
 
 -- 可选：清理 90 天前的记录（如想控制表体积，定期手动执行）
 -- DELETE FROM scores WHERE created_at < strftime('%s','now') - 90*86400;
+
+-- ---------------------------------------------------------------
+-- v10.5.0 云端存档（/api/saves）
+-- key = SHA-256('neon-drift-save-v1|' + 密码) 的前 48 位 hex，不存明文密码。
+-- 同一密码再次存档 = 覆盖为最新进度。
+-- ---------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS saves (
+  key        TEXT    PRIMARY KEY,
+  payload    TEXT    NOT NULL,            -- 存档快照 JSON
+  ver        TEXT    NOT NULL DEFAULT '', -- 游戏版本
+  size       INTEGER NOT NULL DEFAULT 0,  -- payload 字符数
+  created_at INTEGER NOT NULL,            -- Unix 秒
+  updated_at INTEGER NOT NULL,
+  ip_hash    TEXT    NOT NULL DEFAULT ''  -- 仅摘要，不存明文 IP
+);
+
+CREATE INDEX IF NOT EXISTS idx_saves_updated ON saves(updated_at);
+
+-- 可选：清理 30 天未更新的存档
+-- DELETE FROM saves WHERE updated_at < strftime('%s','now') - 30*86400;
