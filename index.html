@@ -1927,6 +1927,12 @@ const WEEKLY_BEST = {
   date:  '11.28'
 };
 const CHANGELOG = [
+  { v:'v10.5.0', d:'12.20', t:'云端存档：设密码，换设备也能接着打', items:[
+    '暂停界面新增「💾 存档」：设一个 4–20 位密码，当前这一局（波次 / 分数 / 武器 / 升级 / Boss / 场上敌人）整局上传到云端',
+    '主菜单新增「💾 读取存档」：在任意设备打开本页，输入同一个密码即可原地续玩，不用从头开始',
+    '安全：服务端只保存密码的 SHA-256 摘要，不存明文；一个密码保存一局，再次存档会覆盖为最新',
+    '新增后端 /api/saves（与排行榜同一个 D1 数据库，表 saves 自动懒建，无需手动建表）'
+  ]},
   { v:'v10.4.4', d:'12.20', t:'修复菜单排行榜状态卡在「检测中」', items:[
     '修复：主菜单页脚「排行榜 检测中」永远不变的问题——每次重新渲染菜单都会把状态写回初始文案，而探测只跑一次，导致状态再也不更新',
     '现在探测结果会记住（已连接 / 未连接 / 本机模式），菜单每次重绘后立即回填，只有真正还没探测完时才显示「检测中」',
@@ -3234,6 +3240,7 @@ addEventListener('keydown',e=>{
      否则跳过之后新局会带着"上次按过的方向键"自己跑。 */
   if(introActive){ if(INTRO_OPTS.skippable) finishIntro(true); return; }
   if(weeklyOpen){ closeWeekly(); return; }
+  if(saveOpen){ if(e.code==='Escape'){ if(e.preventDefault) e.preventDefault(); closeSaveDialog(); } return; }
   if(lbOpen && (e.code==='Enter'||e.code==='KeyR'||e.code==='KeyM')) return;
   /* 读手册时按 Enter / R 不能误开一局 */
   if(guideOpen && (e.code==='Enter'||e.code==='KeyR')) return;
@@ -3270,7 +3277,7 @@ cv.addEventListener('pointerdown',e=>{
   if(performance.now()<weeklyGuardUntil){ weeklyGuardUntil=0; return; }
   if(weeklyOpen && (state===ST.MENU||state===ST.OVER)){ closeWeekly(); return; }
   /* 排行榜 / 新手课堂面板打开时，点黑边不能误开新局 */
-  if((lbOpen||guideOpen) && (state===ST.MENU||state===ST.OVER)) return;
+  if((lbOpen||guideOpen||saveOpen) && (state===ST.MENU||state===ST.OVER)) return;
   /* 菜单 / 结算 / 合约界面：任意点击都用于开始或重开。
      必须放在触屏按钮判定之前 —— 否则落在底部三键区域的点击会被
      tryDash()/castNova() 内部的 state 守卫吃掉并 return，"点击任意处
@@ -5792,6 +5799,271 @@ function copyDouyin(){
   fallback();
 }
 
+/* ============================================================
+   v10.5.0 · 云端存档（密码取档）
+   暂停 → 💾 存档 → 设一个 4–20 位密码 → 整局快照上传到
+   D1（/api/saves）。换设备打开本页 → 菜单「💾 读取存档」→ 输入
+   同一密码 → 原地续玩（波次 / 分数 / 武器 / 升级 / Boss 全保留）。
+   安全：密码只用于计算摘要键（服务端不存明文密码）；存档内不含密码。
+   注意：一个密码只存一局，重复存档会覆盖成最新这一局。
+   ============================================================ */
+const SAVE_API='/api/saves';
+let saveOpen=false;   // 存档 / 读档面板打开时屏蔽画布「点击任意处开局」
+let saveBusy=false;
+let savePwMem='';     // 仅本次会话内记住的密码（不写 localStorage）
+
+function saveFetch(body){
+  if(typeof fetch!=='function') return Promise.reject(new Error('NO_FETCH'));
+  const ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+  const timer=setTimeout(()=>{ try{ ctrl&&ctrl.abort(); }catch(e){} },8000);
+  const o={method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+           body:JSON.stringify(body)};
+  if(ctrl) o.signal=ctrl.signal;
+  return fetch(SAVE_API,o).then(r=>r.json().catch(()=>({ok:false,error:'BAD_JSON'})))
+    .then(d=>{ clearTimeout(timer); return d; })
+    .catch(e=>{ clearTimeout(timer); throw e; });
+}
+function saveErrText(code){
+  const m={NOT_FOUND:'没有找到这个密码的存档',BAD_PASSWORD:'密码长度需 4–20 位',
+    SAVE_TOO_LARGE:'存档数据过大',RATE_LIMITED:'操作太频繁，请稍后再试',
+    D1_NOT_BOUND:'服务器存档服务未就绪',BAD_SAVE:'存档数据无效',
+    CORRUPT_SAVE:'服务器上的存档已损坏'};
+  return m[code]||('服务返回：'+(code||'未知错误'));
+}
+
+/* ---------- 快照：把整局可继续的状态打包成纯 JSON ---------- */
+function saveSnapshot(){
+  const en=[],gm=[];
+  for(let i=0;i<enemies.length;i++) en.push(Object.assign({},enemies[i]));
+  for(let i=0;i<gems.length;i++) gm.push(Object.assign({},gems[i]));
+  let bz=null, ch=null, pl=null;
+  try{ if(boss) bz=JSON.parse(JSON.stringify(boss)); }catch(e){ bz=null; }
+  try{ if(challenge) ch=JSON.parse(JSON.stringify(challenge)); }catch(e){ ch=null; }
+  try{ pl=JSON.parse(JSON.stringify(player)); }catch(e){ pl=null; }
+  return {
+    v:1, ver:LB_VER, at:Date.now(),
+    mode:gameMode, diff:store.difficulty||'standard',
+    time:time, wave:wave, score:score, kills:kills,
+    spawnTimer:spawnTimer, pendingLevels:pendingLevels||0,
+    combo:combo, comboLast:comboLast, comboMul:comboMul, comboBest:comboBest,
+    killsInWave:killsInWave, bossIndex:bossIndex,
+    /* Infinity 不能被 JSON 表达 → 统一存成 -1，读回时还原成 Infinity */
+    nextBossAt:(typeof nextBossAt==='number'&&isFinite(nextBossAt))?nextBossAt:-1,
+    nextContractAt:(typeof nextContractAt==='number'&&isFinite(nextContractAt))?nextContractAt:-1,
+    challengeCd:challengeCd, challenge:ch,
+    contractId: contract ? contract.id : null,
+    sandbox:!!sandbox, burstDone:!!burstDone, dangerPulse:dangerPulse||0, uid:uid,
+    player: pl, enemies: en, gems: gm, boss: bz
+  };
+}
+
+/* ---------- 读档：resetGame 之后把快照写回运行时变量 ---------- */
+function applySnapshot(s){
+  if(!s||typeof s!=='object') return false;
+  resetGame();
+  gameMode = (s.mode==='quick')?'quick':'standard';
+  if(s.diff && DIFFICULTY[s.diff]){ store.difficulty=s.diff; saveStore(); }
+  const np=newPlayer();
+  if(s.player&&typeof s.player==='object'){
+    for(const k in s.player){
+      if(Object.prototype.hasOwnProperty.call(s.player,k)) np[k]=s.player[k];
+    }
+  }
+  player=np;
+  time=+s.time||0;
+  wave=Math.max(1, Math.round(+s.wave||1));
+  score=Math.max(0, Math.round(+s.score||0));
+  kills=Math.max(0, Math.round(+s.kills||0));
+  spawnTimer=+s.spawnTimer||1;
+  pendingLevels=Math.max(0, Math.round(+s.pendingLevels||0));
+  combo=Math.max(0, Math.round(+s.combo||0));
+  comboLast=+s.comboLast||-99;
+  comboMul=+s.comboMul||1;
+  comboBest=Math.max(0, Math.round(+s.comboBest||0));
+  killsInWave=Math.max(0, Math.round(+s.killsInWave||0));
+  bossIndex=Math.max(0, Math.round(+s.bossIndex||0));
+  nextBossAt = (typeof s.nextBossAt==='number' && s.nextBossAt>=0) ? s.nextBossAt : Infinity;
+  nextContractAt = (typeof s.nextContractAt==='number' && s.nextContractAt>=0) ? s.nextContractAt : Infinity;
+  challengeCd=+s.challengeCd||0;
+  challenge = (s.challenge&&typeof s.challenge==='object') ? s.challenge : null;
+  contract = s.contractId ? (CONTRACTS.filter(c=>c.id===s.contractId)[0]||null) : null;
+  contractPending=false;
+  sandbox=!!s.sandbox;
+  burstDone=!!s.burstDone;
+  dangerPulse=+s.dangerPulse||0;
+  bannerT=0; bannerWave=wave;
+  newRecord=false; quickClear=false;
+  uid=Math.max(1, Math.round(+s.uid||1));
+  if(Array.isArray(s.enemies)){
+    for(let i=0;i<s.enemies.length && enemies.length<600;i++){
+      const o=s.enemies[i]; if(!o||typeof o!=='object'||!o.alive) continue;
+      const e2=Object.assign({},o);
+      if(!Array.isArray(e2.col)) e2.col=[255,120,120];
+      enemies.push(e2);
+      if((+e2.id||0)>=uid) uid=(+e2.id||0)+1;
+    }
+  }
+  if(Array.isArray(s.gems)){
+    for(let i=0;i<s.gems.length && gems.length<400;i++){
+      const o=s.gems[i]; if(!o||typeof o!=='object') continue;
+      gems.push(Object.assign({},o));
+    }
+  }
+  boss = (s.boss&&typeof s.boss==='object') ? s.boss : null;
+  if(boss){
+    if(!Array.isArray(boss.echoes)) boss.echoes=[];
+    if(!Array.isArray(boss.rifts)) boss.rifts=[];
+    if(!boss.col) boss.col=[255,120,120];
+  }
+  /* 读档进来不再重播教程，直接从战斗继续 */
+  tutActive=null; tutQueue=[]; tutHeadWait=0;
+  hideUI();
+  state=ST.PLAYING;
+  hitStop=0; shake=0; flashScreen=0; lastFireT=-99;
+  acc=0; last=now();
+  return true;
+}
+
+/* ---------- 存档 / 读档面板 ---------- */
+function closeSaveDialog(){
+  saveOpen=false;
+  if(state===ST.PAUSED) refreshPause(); else refreshMenu();
+}
+function saveBindEnter(ids, fn){
+  for(let i=0;i<ids.length;i++){
+    const el=document.getElementById(ids[i]);
+    if(!el) continue;
+    /* 输入框里的按键不能冒泡到全局监听（WASD 移动 / Enter 开局 / 空格射击） */
+    el.onkeydown=ev=>{ ev.stopPropagation();
+      /* 输入框里按 Esc 也要能关掉存档面板（否则按键被 stopPropagation 吃掉） */
+      if(ev.key==='Escape'){ if(ev.preventDefault) ev.preventDefault(); closeSaveDialog(); return; }
+      if(ev.key==='Enter'){ if(ev.preventDefault) ev.preventDefault(); fn(); } };
+    el.onkeyup=ev=>ev.stopPropagation();
+    el.oninput=ev=>ev.stopPropagation();
+  }
+}
+function saveSay(id,txt,col){
+  const el=document.getElementById(id);
+  if(el){ el.textContent=txt; el.style.color=col||'#9ff6ff'; }
+}
+function showSaveDialog(){
+  if(state!==ST.PAUSED) return;
+  saveOpen=true;
+  showUI(`
+    <div class="sectionCap">CLOUD SAVE</div>
+    <h1 style="font-size:28px;letter-spacing:.18em;margin-top:6px">💾 存 档</h1>
+    <div class="energyLine"></div>
+    <p class="sub" style="margin-top:10px">设 置 一 个 密 码 · 换 设 备 也 能 续 玩</p>
+    <div class="statGrid">
+      <div class="statCell"><span class="lb">本局分数</span><span class="vl">${score}</span></div>
+      <div class="statCell"><span class="lb">存活</span><span class="vl">${fmtTime(time)}</span></div>
+      <div class="statCell"><span class="lb">波次 / 等级</span><span class="vl">${wave} / ${player.level}</span></div>
+    </div>
+    <div class="nameRow">
+      <span>存档密码</span>
+      <input id="svPw1" class="lbName" type="password" maxlength="20" placeholder="4–20 位 · 字母 / 数字"
+             autocomplete="off" autocapitalize="off" spellcheck="false" value="${escHtml(savePwMem)}">
+    </div>
+    <div class="nameRow">
+      <span>再输一次</span>
+      <input id="svPw2" class="lbName" type="password" maxlength="20" placeholder="确认密码"
+             autocomplete="off" autocapitalize="off" spellcheck="false" value="${escHtml(savePwMem)}">
+    </div>
+    <div class="hint" id="svMsg" style="min-height:20px;color:#9ff6ff">同一密码再次存档会覆盖成最新一局 · 忘记密码无法找回</div>
+    <div style="margin-top:12px">
+      <button id="svOk">💾 确 认 存 档</button>
+      <button class="ghost" id="svBack">返 回</button>
+    </div>
+  `);
+  const ok=()=>submitSave();
+  saveBindEnter(['svPw1','svPw2'], ok);
+  const b=document.getElementById('svOk'); if(b) b.onclick=ok;
+  const k=document.getElementById('svBack'); if(k) k.onclick=()=>{ saveOpen=false; refreshPause(); };
+  const f=document.getElementById('svPw1'); if(f){ try{ f.focus(); }catch(e){} }
+}
+function submitSave(){
+  if(saveBusy) return;
+  const a=document.getElementById('svPw1'), b=document.getElementById('svPw2');
+  const pw=((a&&a.value)||'').trim(), pw2=((b&&b.value)||'').trim();
+  if(pw.length<4){ saveSay('svMsg','密码至少 4 位','#ffb0b0'); return; }
+  if(pw.length>20){ saveSay('svMsg','密码最多 20 位','#ffb0b0'); return; }
+  if(pw!==pw2){ saveSay('svMsg','两次输入的密码不一致','#ffb0b0'); return; }
+  let snap=null;
+  try{ snap=saveSnapshot(); }catch(e){ snap=null; }
+  if(!snap){ saveSay('svMsg','本局状态打包失败','#ffb0b0'); return; }
+  saveBusy=true;
+  const btn=document.getElementById('svOk'); if(btn) btn.disabled=true;
+  saveSay('svMsg','正在上传存档…','#9ff6ff');
+  saveFetch({op:'put', pw:pw, save:snap}).then(d=>{
+    saveBusy=false; if(btn) btn.disabled=false;
+    if(d&&d.ok){
+      savePwMem=pw;
+      saveSay('svMsg','✔ 已存档（'+(d.size?Math.max(1,Math.round(d.size/1024))+' KB · ':'')+
+        '密码 '+pw+'）· 换设备输入该密码即可续玩','#a8ffd8');
+      try{ if(typeof Audio_!=='undefined') Audio_.tone({type:'triangle',f1:720,f2:1080,dur:0.22,gain:0.08,atk:0.01}); }catch(e){}
+    } else {
+      saveSay('svMsg','存档失败：'+saveErrText(d&&d.error),'#ffb0b0');
+    }
+  }).catch(e=>{
+    saveBusy=false; if(btn) btn.disabled=false;
+    saveSay('svMsg','存档失败：'+(e&&e.message==='NO_FETCH'?'当前浏览器不支持联网':'网络异常，请稍后重试'),'#ffb0b0');
+  });
+}
+function showLoadDialog(){
+  if(state!==ST.MENU) return;
+  saveOpen=true;
+  showUI(`
+    <div class="sectionCap">CLOUD SAVE</div>
+    <h1 style="font-size:28px;letter-spacing:.18em;margin-top:6px">💾 读 取 存 档</h1>
+    <div class="energyLine"></div>
+    <p class="sub" style="margin-top:10px">输 入 存 档 密 码 · 继 续 上 一 局</p>
+    <div class="nameRow">
+      <span>存档密码</span>
+      <input id="ldPw" class="lbName" type="password" maxlength="20" placeholder="存档时设置的密码"
+             autocomplete="off" autocapitalize="off" spellcheck="false" value="">
+    </div>
+    <div class="hint" id="ldMsg" style="min-height:20px;color:#9ff6ff">在任何设备打开本页都能用同一个密码取回存档</div>
+    <div style="margin-top:12px">
+      <button id="ldOk">🔓 读 取 存 档</button>
+      <button class="ghost" id="ldBack">返 回</button>
+    </div>
+  `);
+  const ok=()=>submitLoad();
+  saveBindEnter(['ldPw'], ok);
+  const b=document.getElementById('ldOk'); if(b) b.onclick=ok;
+  const k=document.getElementById('ldBack'); if(k) k.onclick=()=>{ saveOpen=false; refreshMenu(); };
+  const f=document.getElementById('ldPw'); if(f){ try{ f.focus(); }catch(e){} }
+}
+function submitLoad(){
+  if(saveBusy) return;
+  const a=document.getElementById('ldPw');
+  const pw=((a&&a.value)||'').trim();
+  if(pw.length<4){ saveSay('ldMsg','请输入存档密码（至少 4 位）','#ffb0b0'); return; }
+  saveBusy=true;
+  const btn=document.getElementById('ldOk'); if(btn) btn.disabled=true;
+  saveSay('ldMsg','正在读取存档…','#9ff6ff');
+  saveFetch({op:'load', pw:pw}).then(d=>{
+    saveBusy=false; if(btn) btn.disabled=false;
+    if(d&&d.ok&&d.save){
+      let ok=false;
+      try{ ok=applySnapshot(d.save); }catch(e){ ok=false; }
+      if(ok){
+        saveOpen=false;
+        savePwMem=pw;
+        showToast('存档已读取 · 继续战斗');
+        try{ if(typeof Audio_!=='undefined') Audio_.tone({type:'triangle',f1:520,f2:900,dur:0.3,gain:0.09,atk:0.01}); }catch(e){}
+      } else saveSay('ldMsg','存档内容无法还原（版本不兼容？）','#ffb0b0');
+    } else if(d&&d.error==='NOT_FOUND'){
+      saveSay('ldMsg','没有找到这个密码的存档，请检查拼写','#ffb0b0');
+    } else {
+      saveSay('ldMsg','读取失败：'+saveErrText(d&&d.error),'#ffb0b0');
+    }
+  }).catch(e=>{
+    saveBusy=false; if(btn) btn.disabled=false;
+    saveSay('ldMsg','读取失败：'+(e&&e.message==='NO_FETCH'?'当前浏览器不支持联网':'网络异常，请稍后重试'),'#ffb0b0');
+  });
+}
+
 /* ---------- UI ---------- */
 const panel=document.getElementById('panel');
 function hideUI(){ panel.style.display='none'; panel.innerHTML=''; }
@@ -5847,6 +6119,7 @@ function bindUI(){
   /* v10.4 品牌 / 周榜 / 日志 / 联系方式 */
   const bcl=g('btnChangelog'); if(bcl) bcl.onclick=()=>showChangelog('menu');
   const bgn=g('btnGuide'); if(bgn) bgn.onclick=()=>showNewbieGuide(0,'menu');
+  const bls=g('btnLoadSave'); if(bls) bls.onclick=()=>showLoadDialog();
   const bwk=g('btnWeekly');   if(bwk) bwk.onclick=()=>showWeeklyBest();
   const bct=g('btnContact');  if(bct) bct.onclick=()=>copyDouyin();
   const bcd=g('btnCopyDouyin'); if(bcd) bcd.onclick=()=>copyDouyin();
@@ -5907,7 +6180,7 @@ function hzBtnLabel(){
   return '自动 '+REFRESH.logicHz;
 }
 function refreshMenu(){
-  state=ST.MENU; guideOpen=false;
+  state=ST.MENU; guideOpen=false; saveOpen=false;
   /* 首屏瘦身：只留一行核心提示，完整键位收进"如何操作"面板。
      把一堵需要阅读的信息墙，换成一句能立刻上手的话。 */
   const core = MOBILE_LIKE ? '左屏移动 · 右屏瞄准 · 自动开火'
@@ -5939,7 +6212,7 @@ function refreshMenu(){
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.4.4 · 引导版</b></span>
+      <span>BUILD <b>v10.5.0 · 云端存档版</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
       <span id="lbNet">排行榜 <b>${lbNetLabel}</b></span>
@@ -5957,6 +6230,7 @@ function refreshMenu(){
       <button class="ghost" id="btnWeekly" style="padding:7px 14px;font-size:13px">🏅 最 高 记 录</button>
       <button class="ghost" id="btnChangelog" style="padding:7px 14px;font-size:13px">📋 更 新 日 志</button>
       <button class="ghost" id="btnGuide" style="padding:7px 14px;font-size:13px">🎓 新 手 课 堂</button>
+      <button class="ghost" id="btnLoadSave" style="padding:7px 14px;font-size:13px">💾 读 取 存 档</button>
     </div>
     <div style="margin-top:4px">
       <button class="ghost" id="btnSound" style="padding:7px 14px;font-size:13px">音效：${store.muted?'关':'开'}</button>
@@ -6164,7 +6438,7 @@ function showHelp(i){
   if(bk) bk.onclick=()=>{ if(state===ST.PAUSED) refreshPause(); else refreshMenu(); };
 }
 function refreshPause(){
-  guideOpen=false;
+  guideOpen=false; saveOpen=false;
   const D=DF();
   showUI(`
     <div class="brand"><span class="brandLine"></span><span class="brandMark"></span><span class="brandLine r"></span></div>
@@ -6183,6 +6457,7 @@ function refreshPause(){
     <div style="margin-top:12px">
       <button id="btnResume">▶&nbsp; 继 续</button>
       <button class="ghost" id="btnRestart">重新开始</button>
+      <button class="ghost" id="btnSaveGame">💾 存 档</button>
       <button class="ghost" id="btnMenu">返回菜单</button>
     </div>
     <div style="margin-top:6px">
@@ -6203,6 +6478,7 @@ function refreshPause(){
   const bh2=document.getElementById('btnHelp'); if(bh2) bh2.onclick=()=>showHelp(0);
   const bc2=document.getElementById('btnCtl'); if(bc2) bc2.onclick=()=>showControlSettings();
   const bg2=document.getElementById('btnGuide'); if(bg2) bg2.onclick=()=>showNewbieGuide(0,'pause');
+  const bsv=document.getElementById('btnSaveGame'); if(bsv) bsv.onclick=()=>showSaveDialog();
   const bd2=document.getElementById('btnDiff');
   if(bd2) bd2.onclick=()=>{ cycleDifficulty(); refreshPause(); };
 }
@@ -6277,7 +6553,7 @@ function showGameOver(){
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.4.4';
+const LB_API='/api/scores', LB_VER='10.5.0';
 let runId='', lastRun=null, lbOpen=false;
 let lbProbeDone=false, lbOnline=null, lbReqToken=0, lbNetLabel='检测中';
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
