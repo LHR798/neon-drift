@@ -570,6 +570,193 @@
     .keyTable td{padding:5px 6px}
     .keyTable td:first-child{width:26%}
   }
+  /* ===== v10.6.0 元旦特别款 =====
+     只换配色：金 + 红 + 暖白。布局 / 数值 / 玩法逻辑一行未动。
+     不新增 keyframes，也不新开常驻动画（沿用上面的静态化回退）。 */
+  html,body{background:#0d0207;color:#ffeede}
+  #introLayer{background:#0d0207}
+  #ui{background:
+    radial-gradient(ellipse 70% 55% at 50% 40%, rgba(255,90,70,.15), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 15% 85%, rgba(255,190,60,.12), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 85% 15%, rgba(255,60,90,.10), transparent 70%)}
+  .panel{
+    background:
+      linear-gradient(180deg, rgba(48,13,17,.94), rgba(15,4,8,.96)),
+      radial-gradient(ellipse 120% 80% at 50% -10%, rgba(255,190,70,.16), transparent 60%);
+    border-color:rgba(255,205,110,.44);
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,.5),
+      0 0 34px rgba(255,120,50,.22),
+      0 18px 60px rgba(0,0,0,.65),
+      inset 0 1px 0 rgba(255,238,200,.24),
+      inset 0 0 44px rgba(200,60,20,.10)}
+  .panel::before{border-left:2px solid rgba(255,205,110,.8);border-top:2px solid rgba(255,205,110,.8)}
+  .panel::after{border-right:2px solid rgba(255,205,110,.8);border-bottom:2px solid rgba(255,205,110,.8)}
+  h1{background:linear-gradient(180deg,#fffdf0 0%,#ffe08a 44%,#ff7a3c 100%);
+    -webkit-background-clip:text;background-clip:text;
+    filter:drop-shadow(0 0 10px rgba(255,175,60,.85)) drop-shadow(0 0 30px rgba(255,70,50,.5))}
+  .sub{color:#e2a87e;text-shadow:0 0 12px rgba(255,140,60,.5)}
+  .sub::before,.sub::after{background:linear-gradient(90deg,transparent,rgba(255,205,120,.7));
+    box-shadow:0 0 8px rgba(255,150,60,.5)}
+  .brandMark::before{background:linear-gradient(135deg,#fff8e6,#ffc94e 55%,#e63b4a);
+    box-shadow:0 0 16px rgba(255,150,50,.85),inset 0 0 8px rgba(255,255,255,.6)}
+  .brandMark::after{border-color:rgba(255,215,130,.65);box-shadow:0 0 14px rgba(255,150,50,.4)}
+  .brandLine{background:linear-gradient(90deg,transparent,rgba(255,210,120,.9));
+    box-shadow:0 0 10px rgba(255,150,60,.6)}
+  .brandLine.r{background:linear-gradient(270deg,transparent,rgba(255,90,110,.9));
+    box-shadow:0 0 10px rgba(255,60,80,.6)}
+  .energyLine{background:linear-gradient(90deg,transparent,#ffd76a 30%,#ff4d5e 70%,transparent);
+    box-shadow:0 0 14px rgba(255,120,60,.65)}
+  .modeChip{color:#ffd9a8;
+    background:linear-gradient(180deg,rgba(74,22,20,.75),rgba(28,8,12,.82));
+    border-color:rgba(255,200,110,.30);
+    box-shadow:inset 0 1px 0 rgba(255,225,170,.16),0 0 12px rgba(255,120,40,.12)}
+  .modeChip b{color:#fff1d6}
+  .modeChip.hot{border-color:rgba(255,205,110,.60);color:#ffe2a8;
+    box-shadow:inset 0 1px 0 rgba(255,230,170,.18),0 0 16px rgba(255,180,60,.22)}
+  .statCell{background:linear-gradient(180deg,rgba(70,20,20,.6),rgba(22,6,10,.72));
+    border-color:rgba(255,200,110,.22);box-shadow:inset 0 1px 0 rgba(255,230,180,.13)}
+  .statCell .lb{color:#b9826e}
+  .statCell .vl{color:#ffe2a0;text-shadow:0 0 14px rgba(255,170,60,.55)}
+  .pageDots i{background:rgba(255,180,110,.28)}
+  .pageDots i.on{background:linear-gradient(90deg,#ffd76a,#ff4d5e);box-shadow:0 0 10px rgba(255,140,60,.75)}
+  .helpIco{color:#ffe2a0;background:linear-gradient(145deg,rgba(84,26,22,.9),rgba(26,8,12,.95));
+    border-color:rgba(255,200,110,.4);
+    box-shadow:0 0 28px rgba(255,120,50,.25),inset 0 1px 0 rgba(255,235,190,.22)}
+  .sectionCap{color:#e0ad84;background:rgba(30,10,14,.7);border-color:rgba(255,200,110,.24)}
+  .diffTrack i{background:rgba(255,170,120,.20)}
+  .diffTrack i.on{background:linear-gradient(90deg,#ffd76a,#ff4d5e);box-shadow:0 0 12px rgba(255,120,60,.7)}
+  .diffTrack i.lb{color:#b9826e}
+  .grid2 .stat{background:linear-gradient(180deg,rgba(70,20,20,.45),rgba(22,6,10,.55));
+    border-color:rgba(255,200,110,.14)}
+  .stat{color:#f0c6a8}
+  .stat b{color:#ffe2a0;text-shadow:0 0 12px rgba(255,170,60,.5)}
+  .hint{color:#b9826e}
+  .footBar{border-top-color:rgba(255,200,110,.16);color:#a86e5e}
+  .footBar b{color:#ffd79a}
+  .contact{border-bottom-color:rgba(255,200,110,.45)}
+  .row{color:#f0d3bd}
+  .k{color:#ffe2a0;background:linear-gradient(180deg,#4a1a1c,#2a0c10);
+    border-color:rgba(255,200,110,.45);box-shadow:0 0 10px rgba(255,120,50,.18),inset 0 1px 0 rgba(255,230,180,.2)}
+  button{color:#2a0a00;border-color:rgba(255,240,200,.92);
+    background:linear-gradient(180deg,#ffe08a 0%,#ffb23c 48%,#e0443f 100%);
+    box-shadow:0 0 18px rgba(255,140,50,.5),0 3px 0 rgba(110,30,20,.7),inset 0 1px 0 rgba(255,255,255,.6)}
+  button:hover{box-shadow:0 0 30px rgba(255,165,60,.85),0 5px 0 rgba(110,30,20,.75),inset 0 1px 0 rgba(255,255,255,.75)}
+  button:active{box-shadow:0 0 14px rgba(255,120,50,.5),0 1px 0 rgba(110,30,20,.75)}
+  button.ghost{color:#ffe1b0;background:linear-gradient(180deg,rgba(64,20,20,.72),rgba(24,8,12,.72));
+    border-color:rgba(255,200,110,.36);
+    box-shadow:0 0 12px rgba(255,120,40,.14),inset 0 1px 0 rgba(255,225,170,.15)}
+  button.ghost:hover{color:#fff4e0;border-color:rgba(255,215,130,.9);
+    box-shadow:0 0 24px rgba(255,150,60,.42),inset 0 1px 0 rgba(255,235,190,.3)}
+  .card{background:linear-gradient(180deg,rgba(52,15,20,.94),rgba(20,5,10,.96));
+    border-color:rgba(255,200,110,.28);
+    box-shadow:0 0 0 1px rgba(0,0,0,.4),0 8px 26px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,230,180,.17)}
+  .card::before{background:linear-gradient(90deg,transparent,rgba(255,205,110,.8),transparent)}
+  .card:hover{border-color:rgba(255,225,150,.9);
+    box-shadow:0 0 30px rgba(255,150,60,.42),0 14px 34px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,235,190,.3)}
+  .card .n{color:#ffe6b8;text-shadow:0 0 14px rgba(255,170,60,.45)}
+  .card .d{color:#e6bfa4}
+  .card .lv{color:#b9826e}
+  .card .num{color:rgba(255,200,150,.45)}
+  .card .ic{background:linear-gradient(150deg,rgba(86,28,26,.9),rgba(30,10,14,.95));
+    border-color:rgba(255,205,120,.4);box-shadow:inset 0 1px 0 rgba(255,235,190,.2),0 0 12px rgba(255,130,50,.18)}
+  .tag{background:linear-gradient(180deg,#4a1a1c,#2a0c10);border-color:rgba(255,200,110,.5);color:#ffe2a0;
+    box-shadow:0 0 12px rgba(255,120,50,.25)}
+  .lbName{background:linear-gradient(180deg,rgba(52,16,20,.85),rgba(20,6,10,.9));
+    border-color:rgba(255,200,110,.34);color:#ffeede;
+    box-shadow:inset 0 1px 0 rgba(255,230,180,.12),0 0 12px rgba(255,120,40,.12)}
+  .lbName:focus{border-color:rgba(255,220,140,.9);box-shadow:0 0 18px rgba(255,150,60,.35)}
+  .lbName::placeholder{color:#a86e5e}
+  .lbStatus{color:#d8a88e}
+  .lbStatus b{color:#ffe6a0}
+  .lbFilter button.on{color:#2a0a00;background:linear-gradient(180deg,#ffe08a,#ff8a3c);
+    border-color:rgba(255,240,200,.95)}
+  .lbWrap{border-color:rgba(255,200,110,.2);
+    background:linear-gradient(180deg,rgba(44,14,18,.6),rgba(16,5,8,.7));
+    box-shadow:inset 0 0 30px rgba(255,110,40,.08)}
+  table.lb th{background:rgba(38,11,14,.96);color:#d8a88e;border-bottom-color:rgba(255,200,110,.22)}
+  table.lb td{border-bottom-color:rgba(255,200,110,.08);color:#f0d3bd}
+  table.lb tr.me td{background:rgba(255,150,60,.10);color:#fff4e0}
+  table.lb td.rk{color:#d8a88e}
+  table.lb td.sc{color:#ffe2a0}
+  .lbTag{border-color:rgba(255,200,110,.24);color:#e0b78e}
+  .nameRow{color:#a86e5e}
+  .lbNote{color:#a86e5e}
+  .lbSpin{border-color:rgba(255,200,110,.25);border-top-color:#ffd76a}
+  .wkName{background:linear-gradient(180deg,#fffdf0,#ffe08a 55%,#ff7a3c);
+    -webkit-background-clip:text;background-clip:text;
+    filter:drop-shadow(0 0 16px rgba(255,170,60,.45))}
+  .wkSub{color:#b9826e}
+  .wkCell{background:linear-gradient(180deg,rgba(52,16,20,.6),rgba(20,6,10,.72));
+    border-color:rgba(255,200,110,.2)}
+  .wkCell .k{color:#b9826e}
+  .wkCell .v{color:#ffe2a0}
+  .wkCell .u{color:#e0b78e}
+  .logItem{border-left-color:rgba(255,200,110,.45)}
+  .logItem .lv{color:#ffe2a0}
+  .logItem .ld{color:#b9826e}
+  .logItem .lt{color:#ffeede}
+  .logItem ul{color:#e6bfa4}
+  .aboutBox{background:rgba(30,10,14,.6);border-color:rgba(255,200,110,.18)}
+  .aboutBox b{color:#ffe2a0}
+  .guideMap{border-color:rgba(255,200,110,.26);background:#140609}
+  .guideCard{background:linear-gradient(180deg,rgba(52,16,20,.72),rgba(20,6,10,.82));
+    border-color:rgba(255,200,110,.24)}
+  .guideCard .gn{color:#ffe6b8}
+  .guideCard .ge{color:#b9826e}
+  .guideCard .gd{color:#f0d3bd}
+  .guideCard .gr{color:#e6bfa4}
+  .guideCard .gr b{color:#ffe2a0}
+  .keyTable th{color:#e0ad84;border-bottom-color:rgba(255,200,110,.28)}
+  .keyTable td{border-bottom-color:rgba(255,200,110,.10);color:#f0d3bd}
+  .keyTable td:first-child{color:#ffe6b8}
+  .keyTable .grp td{background:rgba(255,130,60,.08);color:#ffd79a}
+  #ndToast{background:rgba(30,9,12,.94);border-color:rgba(255,205,110,.5);color:#ffeede;
+    box-shadow:0 0 22px rgba(255,120,50,.3)}
+  #rot{background:
+      radial-gradient(ellipse at 50% 45%,#3a1018,#0d0207 72%),
+      repeating-linear-gradient(0deg,rgba(255,170,90,.05) 0 1px,transparent 1px 4px);
+    color:#ffe2a0}
+  #rot .rt{background:linear-gradient(180deg,#fffdf0,#ffe08a 55%,#ff7a3c);
+    -webkit-background-clip:text;background-clip:text;
+    filter:drop-shadow(0 0 16px rgba(255,170,60,.75))}
+  #rot .ric{text-shadow:0 0 26px rgba(255,150,60,.8)}
+  #rot .rs{color:#e0ad84;background:linear-gradient(180deg,rgba(52,16,20,.7),rgba(20,6,10,.8));
+    border-color:rgba(255,200,110,.24);
+    box-shadow:inset 0 1px 0 rgba(255,230,180,.14),0 0 24px rgba(255,120,40,.12)}
+  #rot .rotLine{background:linear-gradient(90deg,transparent,#ffd76a,transparent);
+    box-shadow:0 0 12px rgba(255,140,60,.7)}
+  /* ===== v10.6.1 功能键分组布局 =====
+     按钮改为定宽网格：主行动单独一行，其余按 2 列 / 3 列对齐，
+     同一行的按钮等宽、等高，不再出现一排里长短不一、换行参差的按钮 */
+  .btnGroup{display:grid;gap:8px;margin:12px auto 0;width:100%;max-width:520px}
+  .btnGroup.g1{grid-template-columns:1fr}
+  .btnGroup.g2{grid-template-columns:repeat(2,1fr)}
+  .btnGroup.g3{grid-template-columns:repeat(3,1fr)}
+  .btnGroup.tight{gap:6px;margin-top:8px}
+  .btnGroup>button{width:100%;min-width:0;margin:0;padding:11px 6px;text-align:center;
+    font-size:14px;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .btnGroup.tight>button{padding:8px 6px;font-size:12.5px}
+  .btnGroup>button.diffBtn{min-width:0}
+  .btnSec{display:flex;align-items:center;gap:10px;max-width:520px;margin:14px auto 0;
+    font-size:10px;letter-spacing:.24em;color:#b9826e}
+  .btnSec::before,.btnSec::after{content:'';flex:1;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,200,110,.32))}
+  .btnSec::after{transform:scaleX(-1)}
+  @media (max-width:560px){
+    .btnGroup{gap:6px;margin-top:9px}
+    .btnGroup.tight{gap:5px;margin-top:6px}
+    .btnGroup>button{padding:9px 3px;font-size:12.5px;letter-spacing:0}
+    .btnGroup.tight>button{padding:7px 3px;font-size:11.5px}
+    .btnSec{margin-top:10px;font-size:9px;letter-spacing:.18em}
+  }
+  @media (max-height:420px){
+    .btnGroup{gap:5px;margin-top:7px}
+    .btnGroup.tight{gap:4px;margin-top:5px}
+    .btnGroup>button{padding:7px 3px;font-size:12px}
+    .btnGroup.tight>button{padding:5px 3px;font-size:11px}
+    .btnSec{margin-top:7px}
+  }
 </style>
 </head>
 <body>
@@ -1138,23 +1325,23 @@ function buildBg(){
   const x=c.getContext('2d');
   x.save(); x.scale(bw/W,bh/H);
   const g=x.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,'#070a1c'); g.addColorStop(0.55,'#05070f'); g.addColorStop(1,'#080611');
+  g.addColorStop(0,'#1a0611'); g.addColorStop(0.55,'#0d0307'); g.addColorStop(1,'#170512');
   x.fillStyle=g; x.fillRect(0,0,W,H);
   // 星云
-  const neb=[[210,150,340,'rgba(0,120,190,0.17)'],[1060,540,380,'rgba(120,0,190,0.15)'],
-             [640,360,300,'rgba(0,180,160,0.08)'],[100,640,260,'rgba(190,0,120,0.11)']];
+  const neb=[[210,150,340,'rgba(215,60,45,0.17)'],[1060,540,380,'rgba(255,150,40,0.14)'],
+             [640,360,300,'rgba(255,80,120,0.08)'],[100,640,260,'rgba(255,60,40,0.11)']];
   for(const [nx,ny,nr,nc] of neb){
     const rg=x.createRadialGradient(nx,ny,0,nx,ny,nr);
     rg.addColorStop(0,nc); rg.addColorStop(1,'rgba(0,0,0,0)');
     x.fillStyle=rg; x.fillRect(nx-nr,ny-nr,nr*2,nr*2);
   }
   // 网格
-  x.strokeStyle='rgba(60,190,230,0.055)'; x.lineWidth=1;
+  x.strokeStyle='rgba(255,170,90,0.06)'; x.lineWidth=1;
   for(let gx=0;gx<=W;gx+=80){ x.beginPath(); x.moveTo(gx+.5,0); x.lineTo(gx+.5,H); x.stroke(); }
   for(let gy=0;gy<=H;gy+=80){ x.beginPath(); x.moveTo(0,gy+.5); x.lineTo(W,gy+.5); x.stroke(); }
   // 边框
-  x.strokeStyle='rgba(90,235,255,0.30)'; x.lineWidth=2; x.strokeRect(1,1,W-2,H-2);
-  x.strokeStyle='rgba(90,235,255,0.08)'; x.lineWidth=1;
+  x.strokeStyle='rgba(255,200,110,0.32)'; x.lineWidth=2; x.strokeRect(1,1,W-2,H-2);
+  x.strokeStyle='rgba(255,200,110,0.09)'; x.lineWidth=1;
   x.strokeRect(14,14,W-28,H-28);
   x.restore();
   bgCanvas=c;
@@ -1172,7 +1359,7 @@ function buildBg(){
       const px=Math.random()*W, py=Math.random()*H, pr=rnd(L.r[0],L.r[1]);
       const a=rnd(L.a[0],L.a[1]);
       const tint=Math.random();
-      const col = tint<0.62 ? 'rgba(200,235,255,' : tint<0.86 ? 'rgba(150,200,255,' : 'rgba(255,215,190,';
+      const col = tint<0.62 ? 'rgba(255,244,220,' : tint<0.86 ? 'rgba(255,205,140,' : 'rgba(255,150,110,';
       sx.fillStyle=col+a+')';
       sx.beginPath(); sx.arc(px,py,pr,0,TAU); sx.fill();
       if(pr>1.6){ sx.globalAlpha=0.14; sx.beginPath(); sx.arc(px,py,pr*3.4,0,TAU); sx.fill(); sx.globalAlpha=1; }
@@ -1927,6 +2114,17 @@ const WEEKLY_BEST = {
   date:  '11.28'
 };
 const CHANGELOG = [
+  { v:'v10.6.1', d:'12.27', t:'功能键太多，重新分组排版', items:[
+    '主菜单 / 暂停 / 结算 / 最高记录 的按钮改成等宽网格：主行动一行，其余按 2 列或 3 列对齐',
+    '按钮加上「内 容」「设 置」「帮 助」小分组标题，一眼分清「玩 / 看 / 调」',
+    '手机端与矮屏按钮内边距、字号同步收紧，长文字自动省略号，不会撑破面板'
+  ]},
+  { v:'v10.6.0', d:'12.27', t:'元旦特别款：金红皮肤 + 放弃本局（只换风格，玩法不变）', items:[
+    '元旦限定配色：主面板 / 按钮 / 卡片 / 排行榜 / 课堂 / 开场动画 / 战场底色统一换成金 + 红 + 暖白，原霓虹青紫退役',
+    '阵亡结算标题由「信 号 中 断」改为「元 旦 快 乐」，副标题同步换成 HAPPY NEW YEAR · 2026',
+    '暂停面板新增「🏳 放弃本局」：连点两次确认，直接按当前战况结算并上榜（与阵亡同一套流程，不额外扣分）',
+    '玩法零改动：波次 / 数值 / 武器 / 合约 / 教程 / 存档 / 排行榜逻辑与 v10.5.0 完全一致'
+  ]},
   { v:'v10.5.0', d:'12.20', t:'云端存档：设密码，换设备也能接着打', items:[
     '暂停界面新增「💾 存档」：设一个 4–20 位密码，当前这一局（波次 / 分数 / 武器 / 升级 / Boss / 场上敌人）整局上传到云端',
     '主菜单新增「💾 读取存档」：在任意设备打开本页，输入同一个密码即可原地续玩，不用从头开始',
@@ -4800,12 +4998,12 @@ function drawGuideMap(el, active){
   if(!c || typeof c.fillRect!=='function') return;
   const S=el.width/W;
   c.setTransform(1,0,0,1,0,0);
-  c.fillStyle='#040a16'; c.fillRect(0,0,el.width,el.height);
+  c.fillStyle='#140609'; c.fillRect(0,0,el.width,el.height);
   /* 简化战场：网格 + 中心玩家 + 几个敌人点，让 HUD 位置有参照 */
-  c.strokeStyle='rgba(90,220,255,0.045)'; c.lineWidth=1;
+  c.strokeStyle='rgba(255,180,90,0.05)'; c.lineWidth=1;
   for(let x=0;x<el.width;x+=60*S){ c.beginPath();c.moveTo(x,0);c.lineTo(x,el.height);c.stroke(); }
   for(let y=0;y<el.height;y+=60*S){ c.beginPath();c.moveTo(0,y);c.lineTo(el.width,y);c.stroke(); }
-  c.fillStyle='rgba(95,240,255,.85)';
+  c.fillStyle='rgba(255,215,120,.9)';
   c.beginPath(); c.arc(W/2*S,H/2*S,7*S,0,Math.PI*2); c.fill();
   c.fillStyle='rgba(255,110,80,.55)';
   for(let i=0;i<9;i++){
@@ -5524,17 +5722,17 @@ function drawIntro(c,T,pts){
   const R=clamp(Math.min(vw,vh)*0.145,46,120);
   c.setTransform(d,0,0,d,0,0);
   c.globalAlpha=1; c.globalCompositeOperation='source-over';
-  c.fillStyle='#03040b'; c.fillRect(0,0,vw,vh);
+  c.fillStyle='#0d0207'; c.fillRect(0,0,vw,vh);
 
   /* 中心呼吸光晕 */
   const halo=c.createRadialGradient(cx,cy,0,cx,cy,Math.max(vw,vh)*0.62);
-  halo.addColorStop(0,'rgba(12,48,78,'+(0.40+0.12*Math.sin(T*1.3))+')');
-  halo.addColorStop(0.45,'rgba(8,24,48,0.22)');
-  halo.addColorStop(1,'rgba(3,4,11,0)');
+  halo.addColorStop(0,'rgba(96,26,22,'+(0.40+0.12*Math.sin(T*1.3))+')');
+  halo.addColorStop(0.45,'rgba(54,14,16,0.22)');
+  halo.addColorStop(1,'rgba(13,2,7,0)');
   c.fillStyle=halo; c.fillRect(0,0,vw,vh);
 
   /* 极细漂移网格（只在开场这 4 秒内绘制） */
-  c.save(); c.strokeStyle='rgba(90,220,255,0.035)'; c.lineWidth=1;
+  c.save(); c.strokeStyle='rgba(255,180,90,0.04)'; c.lineWidth=1;
   const step=54, off=(T*9)%step;
   c.beginPath();
   for(let x=-step+off;x<vw+step;x+=step){ c.moveTo(x,0); c.lineTo(x,vh); }
@@ -5551,7 +5749,7 @@ function drawIntro(c,T,pts){
     const a=p.a+T*0.22;
     const x=cx+Math.cos(a)*r, y=cy+Math.sin(a)*r;
     const fade=clamp((1.6-T)/0.7,0,1)*0.55+0.12;
-    c.fillStyle='rgba(140,235,255,'+fade.toFixed(3)+')';
+    c.fillStyle='rgba(255,205,120,'+fade.toFixed(3)+')';
     c.fillRect(x,y,p.s,p.s);
   }
   c.restore();
@@ -5576,11 +5774,11 @@ function drawIntro(c,T,pts){
       c.beginPath(); c.arc(0,0,R,a0,a1); c.stroke();
     }
     c.restore();
-  },p1,'rgba(95,240,255,.95)',Math.max(1.6,R*0.075));
+  },p1,'rgba(255,205,110,.95)',Math.max(1.6,R*0.075));
   /* 内环虚线 */
   trace(()=>{
     c.beginPath(); c.arc(cx,cy,R*0.72,0,Math.PI*2); c.stroke();
-  },p2,'rgba(185,139,255,.85)',Math.max(1.2,R*0.045));
+  },p2,'rgba(255,96,104,.85)',Math.max(1.2,R*0.045));
   /* 四角准星 + 菱形轮廓 */
   trace(()=>{
     const k=R*1.16, len=R*0.20;
@@ -5592,7 +5790,7 @@ function drawIntro(c,T,pts){
     c.moveTo(cx,cy-R*0.60); c.lineTo(cx+R*0.44,cy);
     c.lineTo(cx,cy+R*0.60); c.lineTo(cx-R*0.44,cy); c.closePath();
     c.stroke();
-  },p3,'rgba(255,72,226,.9)',Math.max(1.2,R*0.045));
+  },p3,'rgba(255,160,60,.9)',Math.max(1.2,R*0.045));
 
   /* 中心菱形填充渐显 + 旋转光环 */
   if(p4>0){
@@ -5601,16 +5799,16 @@ function drawIntro(c,T,pts){
     c.save(); c.globalCompositeOperation='lighter'; c.globalAlpha=p4;
     const cr=R*0.36;
     const cg=c.createLinearGradient(cx-cr,cy-cr,cx+cr,cy+cr);
-    cg.addColorStop(0,'rgba(234,252,255,.95)');
-    cg.addColorStop(0.5,'rgba(95,240,255,.85)');
-    cg.addColorStop(1,'rgba(185,139,255,.85)');
+    cg.addColorStop(0,'rgba(255,250,230,.95)');
+    cg.addColorStop(0.5,'rgba(255,200,90,.88)');
+    cg.addColorStop(1,'rgba(255,90,100,.85)');
     c.beginPath();
     c.moveTo(cx,cy-cr); c.lineTo(cx+cr*0.72,cy);
     c.lineTo(cx,cy+cr); c.lineTo(cx-cr*0.72,cy); c.closePath();
     c.fillStyle=cg; c.fill();
     c.restore();
     c.save(); c.translate(cx,cy); c.rotate(T*0.42);
-    c.strokeStyle='rgba(160,245,255,'+(p4*0.35).toFixed(3)+')';
+    c.strokeStyle='rgba(255,215,120,'+(p4*0.35).toFixed(3)+')';
     c.lineWidth=1; c.setLineDash([3,12]);
     c.beginPath(); c.arc(0,0,R*1.38,0,Math.PI*2); c.stroke();
     c.setLineDash([]); c.restore();
@@ -5621,9 +5819,9 @@ function drawIntro(c,T,pts){
     const sx=lerp(-vw*0.35,vw*1.35,sweep);
     c.save(); c.globalCompositeOperation='lighter';
     const g=c.createLinearGradient(sx-100,0,sx+100,0);
-    g.addColorStop(0,'rgba(120,240,255,0)');
-    g.addColorStop(0.5,'rgba(150,245,255,0.16)');
-    g.addColorStop(1,'rgba(120,240,255,0)');
+    g.addColorStop(0,'rgba(255,180,90,0)');
+    g.addColorStop(0.5,'rgba(255,220,140,0.16)');
+    g.addColorStop(1,'rgba(255,180,90,0)');
     c.fillStyle=g; c.fillRect(sx-100,0,200,vh); c.restore();
   }
 
@@ -5632,22 +5830,22 @@ function drawIntro(c,T,pts){
   const titleSize=clamp(vw*0.042,28,58);
   const tp=clamp((T-1.42)/1.25,0,1);
   drawSpacedTextStagger(c,'NEON DRIFT',cx,titleY,titleSize,
-    titleSize*0.62,titleSize*0.14,tp,'#eafcff','rgba(0,220,255,.8)','800');
+    titleSize*0.62,titleSize*0.14,tp,'#fff6e0','rgba(255,150,60,.8)','800');
   if(tp>0){
     const te=1-Math.pow(1-tp,2);
     const half=Math.min(vw*0.17,150)*te;
     const ly=titleY+titleSize*0.80;
     const lg=c.createLinearGradient(cx-half,0,cx+half,0);
-    lg.addColorStop(0,'rgba(95,240,255,0)');
-    lg.addColorStop(0.5,'rgba(160,248,255,.9)');
-    lg.addColorStop(1,'rgba(185,139,255,0)');
+    lg.addColorStop(0,'rgba(255,200,90,0)');
+    lg.addColorStop(0.5,'rgba(255,225,140,.9)');
+    lg.addColorStop(1,'rgba(255,90,100,0)');
     c.fillStyle=lg; c.fillRect(cx-half,ly,half*2,2);
   }
   /* 中文副名：字距展开淡入，与英文大标题形成层级 */
   const cp=clamp((T-1.82)/1.0,0,1), ce=1-Math.pow(1-cp,3);
   drawSpacedText(c,'霓 虹 漂 游   ·   双 摇 杆 生 存 射 击',cx,
     titleY+Math.max(titleSize*1.10,34),clamp(vw*0.011,10,14),lerp(9,3,ce),
-    'rgba(130,215,240,.92)',cp*0.88,'600');
+    'rgba(255,205,150,.92)',cp*0.88,'600');
 
   /* ---- 工作室署名：中文 + 英文，字距收拢淡入 ---- */
   const signSize=clamp(vw*0.023,14,24);
@@ -5656,25 +5854,25 @@ function drawIntro(c,T,pts){
   const t1=clamp((T-2.30)/0.80,0,1), e1=1-Math.pow(1-t1,3);
   const t2=clamp((T-2.60)/0.80,0,1), e2=1-Math.pow(1-t2,3);
   drawSpacedText(c,AUTHOR.studio+'制作',cx,signY,signSize,
-    lerp(signSize*0.75,signSize*0.16,e1),'#dff8ff',e1*0.96,'800');
+    lerp(signSize*0.75,signSize*0.16,e1),'#ffeede',e1*0.96,'800');
   drawSpacedText(c,AUTHOR.studioEn,cx,signY+signSize*1.65,
-    clamp(vw*0.012,10,15),lerp(9,2.4,e2),'#7fc9e6',e2*0.85,'600');
+    clamp(vw*0.012,10,15),lerp(9,2.4,e2),'#e0ad84',e2*0.85,'600');
 
   /* 顶部制作方字 + 底部进度 / 跳过提示 */
   const bootIn=clamp((T-0.35)/0.60,0,1);
   const bootOut=clamp((3.45-T)/0.55,0,1);
   drawSpacedText(c,'HENRY STUDIO  ·  PRESENTS',cx,vh*0.070,
-    clamp(vw*0.010,9,12),3.2,'rgba(120,210,235,.55)',bootIn*bootOut*0.8,'700');
+    clamp(vw*0.010,9,12),3.2,'rgba(255,200,150,.55)',bootIn*bootOut*0.8,'700');
   const pw=Math.min(320,vw*0.42), px=cx-pw/2, py=vh*0.90;
-  c.fillStyle='rgba(120,220,255,.13)'; c.fillRect(px,py,pw,2);
-  c.fillStyle='rgba(120,240,255,.75)'; c.fillRect(px,py,pw*clamp(T/INTRO_OPTS.duration,0,1),2);
+  c.fillStyle='rgba(255,190,110,.14)'; c.fillRect(px,py,pw,2);
+  c.fillStyle='rgba(255,215,120,.8)'; c.fillRect(px,py,pw*clamp(T/INTRO_OPTS.duration,0,1),2);
   drawSpacedText(c,'点击或按任意键跳过',cx,vh*0.944,
-    clamp(vw*0.010,9,12),2.2,'rgba(120,190,215,.6)',
+    clamp(vw*0.010,9,12),2.2,'rgba(255,185,130,.62)',
     clamp((T-1.3)/0.5,0,1)*clamp((INTRO_OPTS.duration-T)/0.5,0,1)*0.75,'500');
 
   /* 整体淡出 */
   const out=clamp((T-3.45)/0.75,0,1);
-  if(out>0){ c.fillStyle='rgba(3,4,11,'+out.toFixed(3)+')'; c.fillRect(0,0,vw,vh); }
+  if(out>0){ c.fillStyle='rgba(13,2,7,'+out.toFixed(3)+')'; c.fillRect(0,0,vw,vh); }
 }
 
 /* 周榜界面的"点空白处返回主菜单"必须在 document 捕获阶段处理：
@@ -5697,11 +5895,11 @@ function showWeeklyBest(){
   const w=WEEKLY_BEST;
   showUI(`
     <div class="sectionCap">WORLD RECORD</div> <h1 style="font-size:clamp(26px,4vw,38px);letter-spacing:.18em;margin-top:8px">最 高 记 录</h1> <div class="energyLine"></div> <canvas id="weeklyIcon" class="wkIco" width="78" height="78"></canvas> <div class="wkName" id="weeklyName">${escHtml(w.name)}</div> <div class="wkSub">全站最高：${escHtml(w.name)} · WORLD TOP 1 · ${escHtml(w.date)}</div> <div class="wkGrid"> <div class="wkCell"><span class="k">分数</span><span class="v" id="weeklyScore">${fmtNum(w.score)}</span><span class="u">分</span></div> <div class="wkCell"><span class="k">坚持时间</span><span class="v" id="weeklyTime">${escHtml(w.time)}</span><span class="u">分:秒</span></div> <div class="wkCell"><span class="k">击杀数</span><span class="v" id="weeklyKills">${fmtNum(w.kills)}</span><span class="u">击杀</span></div> <div class="wkCell"><span class="k">日期</span><span class="v" id="weeklyDate">${escHtml(w.date)}</span><span class="u">纪录</span></div> </div> <div class="hint" id="weeklySrc">数据来源：在线排行榜 · 断网时显示内置纪录</div>
-    <div style="margin-top:14px">
+    <div class="btnGroup g2">
       <button id="btnWeeklyStart">▶&nbsp; 进 入 游 戏</button>
       <button class="ghost" id="btnWeeklyMenu">主 菜 单</button>
     </div>
-    <div style="margin-top:8px">
+    <div class="btnGroup g2 tight">
       <button class="ghost" id="btnWeeklyLb">🏆 排 行 榜</button>
       <button class="ghost" id="btnWeeklyLog">📋 更 新 日 志</button>
       <button class="ghost" id="btnWeeklyCopy">📱 抖音 ${escHtml(AUTHOR.douyin)}</button>
@@ -6166,6 +6364,14 @@ function togglePause(){
     /* 暂停期间 update() 不跑，hitStop 不会衰减；不清会让恢复瞬间顿一下 */
     hitStop=0; }
 }
+/* ---------- v10.6.0 放弃本局 ----------
+   暂停中主动放弃：不扣血、不结算过程，直接按当前战况走与阵亡完全相同的
+   结算 / 记录 / 上榜流程（gameOver → recordRun → showGameOver）。 */
+function giveUpRun(){
+  if(state!==ST.PAUSED) return;
+  hideUI(); acc=0; hitStop=0;
+  gameOver();
+}
 function rankOf(sc){
   if(sc>=12000) return {r:'S', t:'LEGEND'};
   if(sc>=6000)  return {r:'A', t:'ACE'};
@@ -6212,32 +6418,34 @@ function refreshMenu(){
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.5.0 · 云端存档版</b></span>
+      <span>BUILD <b>v10.6.1 · 元旦特别款</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
       <span id="lbNet">排行榜 <b>${lbNetLabel}</b></span>
       <span class="contact" id="btnContact">📱 抖音 <b>${escHtml(AUTHOR.douyin)}</b></span>
     </div>
-    <div style="margin-top:14px">
+    <div class="btnGroup g2">
       <button id="btnStart">▶&nbsp; 开 始 游 戏</button>
       <button class="ghost" id="btnQuick">⚡&nbsp; 快 速 模 式</button>
     </div>
-    <div style="margin-top:8px">
-      <button class="ghost diffBtn" id="btnDiff" style="padding:7px 14px;font-size:13px">${D.ico} 难度：${D.label}</button>
-      <button class="ghost" id="btnHelp" style="padding:7px 14px;font-size:13px">如 何 操 作</button>
-      <button class="ghost" id="btnCtl" style="padding:7px 14px;font-size:13px">操 作 设 置</button>
-      <button class="ghost" id="btnLb" style="padding:7px 14px;font-size:13px">🏆 排 行 榜</button>
-      <button class="ghost" id="btnWeekly" style="padding:7px 14px;font-size:13px">🏅 最 高 记 录</button>
-      <button class="ghost" id="btnChangelog" style="padding:7px 14px;font-size:13px">📋 更 新 日 志</button>
-      <button class="ghost" id="btnGuide" style="padding:7px 14px;font-size:13px">🎓 新 手 课 堂</button>
-      <button class="ghost" id="btnLoadSave" style="padding:7px 14px;font-size:13px">💾 读 取 存 档</button>
+    <div class="btnSec">内 容</div>
+    <div class="btnGroup g2 tight">
+      <button class="ghost" id="btnLb">🏆 排 行 榜</button>
+      <button class="ghost" id="btnWeekly">🏅 最 高 记 录</button>
+      <button class="ghost" id="btnGuide">🎓 新 手 课 堂</button>
+      <button class="ghost" id="btnChangelog">📋 更 新 日 志</button>
+      <button class="ghost" id="btnHelp">如 何 操 作</button>
+      <button class="ghost" id="btnCtl">操 作 设 置</button>
+      <button class="ghost" id="btnLoadSave">💾 读 取 存 档</button>
+      <button class="ghost diffBtn" id="btnDiff">${D.ico} 难度：${D.label}</button>
     </div>
-    <div style="margin-top:4px">
-      <button class="ghost" id="btnSound" style="padding:7px 14px;font-size:13px">音效：${store.muted?'关':'开'}</button>
-      <button class="ghost" id="btnQual" style="padding:7px 14px;font-size:13px">画质：${qualLabel()}</button>
-      <button class="ghost" id="btnHz" style="padding:7px 14px;font-size:13px">帧率：${hzBtnLabel()}</button>
-      ${MOBILE_LIKE?'<button class="ghost" id="btnFull" style="padding:7px 14px;font-size:13px">全 屏</button>':''}
-      ${MOBILE_LIKE?'<button class="ghost" id="btnShake" style="padding:7px 14px;font-size:13px">震屏：'+shakeLabel()+'</button>':''}
+    <div class="btnSec">设 置</div>
+    <div class="btnGroup g3 tight">
+      <button class="ghost" id="btnSound">音效：${store.muted?'关':'开'}</button>
+      <button class="ghost" id="btnQual">画质：${qualLabel()}</button>
+      <button class="ghost" id="btnHz">帧率：${hzBtnLabel()}</button>
+      ${MOBILE_LIKE?'<button class="ghost" id="btnFull">全 屏</button>':''}
+      ${MOBILE_LIKE?'<button class="ghost" id="btnShake">震屏：'+shakeLabel()+'</button>':''}
     </div>
     <div class="hint">首次游玩会自动逐步讲解界面与按键 &nbsp;·&nbsp; 菜单「🎓 新手课堂」可随时查看</div>
     <div class="hint">${D.desc} &nbsp;·&nbsp; 回车 / 点击任意处开始</div>
@@ -6454,24 +6662,29 @@ function refreshPause(){
     <div class="diffTrack">
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}"></i>`).join('')}
     </div>
-    <div style="margin-top:12px">
+    <div class="btnGroup g1">
       <button id="btnResume">▶&nbsp; 继 续</button>
+    </div>
+    <div class="btnGroup g2 tight">
       <button class="ghost" id="btnRestart">重新开始</button>
       <button class="ghost" id="btnSaveGame">💾 存 档</button>
+      <button class="ghost" id="btnGiveUp" style="border-color:rgba(255,120,110,.55);color:#ffb3a8">🏳 放 弃 本 局</button>
       <button class="ghost" id="btnMenu">返回菜单</button>
     </div>
-    <div style="margin-top:6px">
-      <button class="ghost diffBtn" id="btnDiff" style="padding:7px 14px;font-size:13px">${D.ico} 难度：${D.label}</button>
-      <button class="ghost" id="btnSound" style="padding:7px 14px;font-size:13px">音效：${store.muted?'关':'开'}</button>
-      <button class="ghost" id="btnShake" style="padding:7px 14px;font-size:13px">震屏：${shakeLabel()}</button>
-      <button class="ghost" id="btnQual" style="padding:7px 14px;font-size:13px">画质：${qualLabel()}</button>
-      <button class="ghost" id="btnHz" style="padding:7px 14px;font-size:13px">帧率：${hzBtnLabel()}</button>
-      ${MOBILE_LIKE?'<button class="ghost" id="btnFull" style="padding:7px 14px;font-size:13px">全 屏</button>':''}
+    <div class="btnSec">设 置</div>
+    <div class="btnGroup g3 tight">
+      <button class="ghost diffBtn" id="btnDiff">${D.ico} 难度：${D.label}</button>
+      <button class="ghost" id="btnSound">音效：${store.muted?'关':'开'}</button>
+      <button class="ghost" id="btnShake">震屏：${shakeLabel()}</button>
+      <button class="ghost" id="btnQual">画质：${qualLabel()}</button>
+      <button class="ghost" id="btnHz">帧率：${hzBtnLabel()}</button>
+      ${MOBILE_LIKE?'<button class="ghost" id="btnFull">全 屏</button>':''}
     </div>
-    <div style="margin-top:4px">
-      <button class="ghost" id="btnHelp" style="padding:7px 14px;font-size:13px">如 何 操 作</button>
-      <button class="ghost" id="btnCtl" style="padding:7px 14px;font-size:13px">操 作 设 置</button>
-      <button class="ghost" id="btnGuide" style="padding:7px 14px;font-size:13px">🎓 新 手 课 堂</button>
+    <div class="btnSec">帮 助</div>
+    <div class="btnGroup g3 tight">
+      <button class="ghost" id="btnHelp">如 何 操 作</button>
+      <button class="ghost" id="btnCtl">操 作 设 置</button>
+      <button class="ghost" id="btnGuide">🎓 新 手 课 堂</button>
     </div>
     <div class="hint">${D.desc}</div>
   `);
@@ -6479,6 +6692,19 @@ function refreshPause(){
   const bc2=document.getElementById('btnCtl'); if(bc2) bc2.onclick=()=>showControlSettings();
   const bg2=document.getElementById('btnGuide'); if(bg2) bg2.onclick=()=>showNewbieGuide(0,'pause');
   const bsv=document.getElementById('btnSaveGame'); if(bsv) bsv.onclick=()=>showSaveDialog();
+  /* v10.6.0 放弃本局：防误触，需在同一按钮上再点一次确认（2.6 秒内有效） */
+  const bgu=document.getElementById('btnGiveUp');
+  if(bgu){
+    bgu.onclick=()=>{
+      if(bgu.dataset.confirm==='1'){ giveUpRun(); return; }
+      bgu.dataset.confirm='1'; bgu.textContent='⚠ 再 点 一 次 确 认 放 弃';
+      setTimeout(()=>{
+        if(bgu.dataset.confirm!=='1') return;
+        bgu.dataset.confirm='';
+        if(document.getElementById('btnGiveUp')===bgu && state===ST.PAUSED) bgu.textContent='🏳 放 弃 本 局';
+      },2600);
+    };
+  }
   const bd2=document.getElementById('btnDiff');
   if(bd2) bd2.onclick=()=>{ cycleDifficulty(); refreshPause(); };
 }
@@ -6522,8 +6748,8 @@ function showGameOver(){
       <i class="lb">评价</i>
       ${['D','C','B','A','S'].map(k=>`<i class="${k===rk.r?'on':''}"></i>`).join('')}
     </div>
-    <h1 style="font-size:38px;color:${win?'#a8ffd8':'#ff9fb4'};text-shadow:${win?'0 0 14px #22ff9a,0 0 36px #00aa66':'0 0 14px #ff3366,0 0 36px #aa0033'}">${win?'区 域 肃 清':'信 号 中 断'}</h1>
-    <p class="sub">${win?'MISSION COMPLETE · 90s':'SHIP DESTROYED'}</p>
+    <h1 style="font-size:38px;color:${win?'#a8ffd8':'#ffd76a'};text-shadow:${win?'0 0 14px #22ff9a,0 0 36px #00aa66':'0 0 14px #ffb23c,0 0 36px #d9183a'}">${win?'区 域 肃 清':'元 旦 快 乐'}</h1>
+    <p class="sub">${win?'MISSION COMPLETE · 90s':'HAPPY NEW YEAR · 2026'}</p>
     <div class="energyLine" style="margin-bottom:12px"></div>
     <div class="grid2">
       <div class="stat"><span>最终分数</span><b>${score}</b></div>
@@ -6537,7 +6763,7 @@ function showGameOver(){
     ${win?'<div class="hint" style="color:#a8ffd8">✓ 极限挑战达成</div>':''}
     ${nb?'<div class="hint" style="color:#9ff6ff">★ 新纪录 ★</div>':''}
     <div id="lbStatus" class="lbStatus">${lbStatusHTML()}</div>
-    <div style="margin-top:10px">
+    <div class="btnGroup g3">
       <button id="btnRestart">再 来 一 局</button>
       <button class="ghost" id="btnMenu">返回菜单</button>
       <button class="ghost" id="btnLb">🏆 排 行 榜</button>
@@ -6553,7 +6779,7 @@ function showGameOver(){
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.5.0';
+const LB_API='/api/scores', LB_VER='10.6.1';
 let runId='', lastRun=null, lbOpen=false;
 let lbProbeDone=false, lbOnline=null, lbReqToken=0, lbNetLabel='检测中';
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
@@ -6843,7 +7069,7 @@ raf=requestAnimationFrame(frame);
 setInterval(()=>{
   if(firstFrameDone && state===ST.MENU && pCount<40 && !document.hidden){
     emit(rnd(0,W),rnd(0,H),1,{raw:true,smin:6,smax:26,lmin:1.6,lmax:3.4,sizmin:0.8,sizmax:2.1,
-      col:[90,200,255],drag:0.15});
+      col:[255,180,90],drag:0.15});
   }
 },320);
 
