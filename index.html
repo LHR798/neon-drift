@@ -516,6 +516,7 @@
   .wkCell .v{display:block;font-size:clamp(15px,2.3vw,23px);font-weight:800;
     color:#a8f6ff;font-variant-numeric:tabular-nums;margin-top:5px}
   .wkCell .u{font-size:11px;color:#6fa8bc;font-weight:600}
+  .wkCell .v.nm{font-size:clamp(13px,1.9vw,18px);letter-spacing:0;line-height:1.2;overflow-wrap:anywhere}
   .logList{text-align:left;max-width:620px;margin:14px auto;
     max-height:46vh;overflow-y:auto}
   .logItem{border-left:2px solid rgba(90,235,255,.45);
@@ -757,6 +758,16 @@
     .btnGroup.tight>button{padding:5px 3px;font-size:11px}
     .btnSec{margin-top:7px}
   }
+  /* ===== v11.0.0 战绩分享卡片弹层 =====
+     独立于 #ui，盖在画布之上；不含任何常驻动画 */
+  #shareCardMask{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:12px;padding:14px;
+    background:rgba(6,2,3,.9)}
+  #shareCardMask img{max-width:100%;max-height:64vh;border-radius:14px;display:block;
+    box-shadow:0 0 0 1px rgba(255,200,110,.35),0 18px 60px rgba(0,0,0,.8)}
+  #shareCardMask .scRow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  #shareCardMask .scRow>button{width:auto;min-width:128px;padding:10px 18px;font-size:14px;margin:0}
+  #shareCardMask .scTip{font-size:11px;letter-spacing:.1em;color:#b9826e}
 </style>
 </head>
 <body>
@@ -2336,22 +2347,25 @@ function rollUpgrades(){
 
 /* ================================================================
    ★ 每周维护区 ★   文件内搜索「每周维护区」即可定位
-   每周只改下面两个常量，其余代码完全不用动：
-     1) WEEKLY_BEST —— 全站最高分的姓名 / 分数 / 时间 / 击杀 / 日期
-        （v10.4.3 起：排行榜可连通时会自动拉取线上第一名覆盖显示）
-     2) CHANGELOG   —— 在最前面追加一条版本记录
+   现在只剩一个常量要维护：CHANGELOG（在最前面追加一条版本记录）。
    改完保存 index.html → 提交 GitHub → Cloudflare Pages 自动部署，
-   无需改数据库、无需重新部署 Functions、无需清缓存以外的操作。
+   无需改数据库、无需清缓存以外的操作。
+   ----------------------------------------------------------------
+   v11.0.0：写死的 WEEKLY_BEST 已删除 ——「最高记录」和「本周最佳」
+   全部在打开面板时从 D1 数据库（/api/scores）现取：
+     · 全站最高  GET /api/scores?mode=all&diff=all&limit=1
+     · 本周最佳  GET /api/scores?mode=all&diff=all&limit=1&days=7   ← v11.0.0 新增的 days 参数
+   读不到（断网 / 服务端没升级）时面板显示「读取失败 / 暂不可用」，
+   绝不再拿一份写死的假数据冒充纪录。
    ================================================================ */
-/* v10.4.3：全站最高分来自线上排行榜 /api/scores（2026-11-28 记录） */
-const WEEKLY_BEST = {
-  name:  '手机端土豆',
-  score: 2000000,
-  time:  '27:20',
-  kills: 6709,
-  date:  '11.28'
-};
 const CHANGELOG = [
+  { v:'v11.0.0', d:'12.30', t:'战绩分享卡片 + 纪录全部来自数据库', items:[
+    '结算面板新增「🖼 战绩卡片」：一键生成一张 1080×1350 的 PNG —— 结局（元旦快乐 / 区域肃清）、驾驶员、难度与模式、最终分数、评级、存活时间 / 波次 / 击杀 / 等级 / 最高连杀、全站名次，外加网址与作者署名',
+    '卡片弹层可「保存图片」；手机端浏览器支持文件分享时还会多一个「📤 分享」按钮，也可以直接长按图片保存',
+    '「最高记录」面板里的数据全部改为从排行榜数据库实时读，前端写死的那条 200 万纪录已删除；读不到就直说读不到，不再拿假数据充数',
+    '面板分成两段：WORLD RECORD（全站最高，?mode=all&diff=all&limit=1）和 THIS WEEK（本周最佳，?days=7 只算最近 7 天）',
+    '后端 /api/scores 新增 days 参数（0~90 天）；若线上还是旧版接口（响应里没有 days 字段），本周一栏会明确提示「服务端还没更新」，绝不拿全站纪录冒充本周最佳',
+  ]},
   { v:'v10.9.0', d:'12.30', t:'普通 / 困难档新增「超级 BOSS」', items:[
     '普通、困难两档新增：每遇到 5 位 BOSS，第 5 / 10 / 15 … 位就是「超限」超级 BOSS —— 名字带 ★ 超限 前缀、体型更大、周围有金色旋转外环',
     '超级 BOSS 数值：血量 ×2.0、撞伤 ×1.25、出手节奏 ×1.3（弹幕更密更快），击杀分数 ×3；弹幕结构仍是它自己那套，不换招式',
@@ -3773,6 +3787,8 @@ addEventListener('keydown',e=>{
   /* 开场动画：任意键跳过；周榜：任意键回主菜单。两者都不吃进 keys，
      否则跳过之后新局会带着"上次按过的方向键"自己跑。 */
   if(introActive){ if(INTRO_OPTS.skippable) finishIntro(true); return; }
+  /* 战绩卡片弹层打开时，任意键都不能误触发"回车/R 重开" */
+  if(shareOpen){ if(e.code==='Escape'){ if(e.preventDefault) e.preventDefault(); closeShareCard(); } return; }
   if(weeklyOpen){ closeWeekly(); return; }
   if(saveOpen){ if(e.code==='Escape'){ if(e.preventDefault) e.preventDefault(); closeSaveDialog(); } return; }
   if(lbOpen && (e.code==='Enter'||e.code==='KeyR'||e.code==='KeyM')) return;
@@ -3805,6 +3821,7 @@ addEventListener('blur',()=>{ keys.clear(); mouseDown=false; if(state===ST.PLAYI
 cv.addEventListener('pointerdown',e=>{
   unlockAudio();
   if(introActive) return;                 // 开场层自己处理跳过
+  if(shareOpen) return;                   // 卡片弹层盖在上面，别被当成"任意处重开"
   /* 周榜刚关闭的这一下点击不能被当成"菜单任意处开局"。
      信箱模式下画布只有居中一块，角落点击的 target 是 BODY，
      由下面的 document 捕获监听统一处理，这里只做兜底。 */
@@ -6413,9 +6430,29 @@ addEventListener('pointerdown',e=>{
 /* ---------- 本周最佳 ---------- */
 function showWeeklyBest(){
   weeklyOpen=true; state=ST.MENU;
-  const w=WEEKLY_BEST;
   showUI(`
-    <div class="sectionCap">WORLD RECORD</div> <h1 style="font-size:clamp(26px,4vw,38px);letter-spacing:.18em;margin-top:8px">最 高 记 录</h1> <div class="energyLine"></div> <canvas id="weeklyIcon" class="wkIco" width="78" height="78"></canvas> <div class="wkName" id="weeklyName">${escHtml(w.name)}</div> <div class="wkSub">全站最高：${escHtml(w.name)} · WORLD TOP 1 · ${escHtml(w.date)}</div> <div class="wkGrid"> <div class="wkCell"><span class="k">分数</span><span class="v" id="weeklyScore">${fmtNum(w.score)}</span><span class="u">分</span></div> <div class="wkCell"><span class="k">坚持时间</span><span class="v" id="weeklyTime">${escHtml(w.time)}</span><span class="u">分:秒</span></div> <div class="wkCell"><span class="k">击杀数</span><span class="v" id="weeklyKills">${fmtNum(w.kills)}</span><span class="u">击杀</span></div> <div class="wkCell"><span class="k">日期</span><span class="v" id="weeklyDate">${escHtml(w.date)}</span><span class="u">纪录</span></div> </div> <div class="hint" id="weeklySrc">数据来源：在线排行榜 · 断网时显示内置纪录</div>
+    <div class="sectionCap">WORLD RECORD</div>
+    <h1 style="font-size:clamp(26px,4vw,38px);letter-spacing:.18em;margin-top:8px">最 高 记 录</h1>
+    <div class="energyLine"></div>
+    <canvas id="weeklyIcon" class="wkIco" width="78" height="78"></canvas>
+    <div class="wkName" id="weeklyName">--</div>
+    <div class="wkSub" id="weeklySub">全站最高 · WORLD TOP 1</div>
+    <div class="wkGrid">
+      <div class="wkCell"><span class="k">分数</span><span class="v" id="weeklyScore">--</span><span class="u">分</span></div>
+      <div class="wkCell"><span class="k">坚持时间</span><span class="v" id="weeklyTime">--:--</span><span class="u">分:秒</span></div>
+      <div class="wkCell"><span class="k">击杀数</span><span class="v" id="weeklyKills">--</span><span class="u">击杀</span></div>
+      <div class="wkCell"><span class="k">日期</span><span class="v" id="weeklyDate">--</span><span class="u">纪录</span></div>
+    </div>
+    <div class="hint" id="weeklySrc">正在从排行榜数据库读取…</div>
+    <div class="sectionCap" style="margin-top:14px">THIS WEEK</div>
+    <div class="wkSub" style="margin-top:2px">本周最佳 · 最近 7 天</div>
+    <div class="wkGrid">
+      <div class="wkCell"><span class="k">本周最高</span><span class="v" id="wkWeekScore">--</span><span class="u">分</span></div>
+      <div class="wkCell"><span class="k">驾驶员</span><span class="v nm" id="wkWeekName">--</span><span class="u">玩家</span></div>
+      <div class="wkCell"><span class="k">击杀</span><span class="v" id="wkWeekKills">--</span><span class="u">击杀</span></div>
+      <div class="wkCell"><span class="k">存活</span><span class="v" id="wkWeekTime">--:--</span><span class="u">分:秒</span></div>
+    </div>
+    <div class="hint" id="wkWeekSrc">正在读取本周数据…</div>
     <div class="btnGroup g2">
       <button id="btnWeeklyStart">▶&nbsp; 进 入 游 戏</button>
       <button class="ghost" id="btnWeeklyMenu">主 菜 单</button>
@@ -6430,41 +6467,90 @@ function showWeeklyBest(){
   paintBrandIcon(document.getElementById('weeklyIcon'),0);
   refreshWeeklyFromNet();
 }
-/* v10.4.3：最高记录以线上排行榜第一名准，拉取成功就覆盖内置值；
-   失败 / 离线时静默保留内置记录，绝不显示错误数据。 */
+/* ---------- v11.0.0：纪录全部来自数据库，前端不再写死 ---------- */
+function wkDate(ts){
+  const dd=new Date((ts||0)*1000);
+  return (dd.getMonth()+1)+'.'+dd.getDate();
+}
+function setWkTxt(id,v){ const el=document.getElementById(id); if(el) el.textContent=v; }
 function applyWeeklyRecord(rec){
   if(!rec) return;
-  const q=id=>document.getElementById(id);
-  const nm=q('weeklyName'), sc=q('weeklyScore'), tm=q('weeklyTime'),
-        kl=q('weeklyKills'), dt=q('weeklyDate'), src=q('weeklySrc');
-  if(nm) nm.textContent=rec.name||WEEKLY_BEST.name;
-  if(sc) sc.textContent=fmtNum(rec.score||0);
-  if(tm) tm.textContent=rec.time||'--:--';
-  if(kl) kl.textContent=fmtNum(rec.kills||0);
-  if(dt) dt.textContent=rec.date||'';
+  setWkTxt('weeklyName', rec.name||'匿名驾驶员');
+  const sub=document.getElementById('weeklySub');
+  if(sub) sub.textContent='全站最高：'+(rec.name||'匿名驾驶员')+' · WORLD TOP 1'+(rec.date?' · '+rec.date:'');
+  setWkTxt('weeklyScore', fmtNum(rec.score||0));
+  setWkTxt('weeklyTime', rec.time||'--:--');
+  setWkTxt('weeklyKills', fmtNum(rec.kills||0));
+  setWkTxt('weeklyDate', rec.date||'--');
+  const src=document.getElementById('weeklySrc');
   if(src){
     src.innerHTML='数据来源：在线排行榜 TOP 1'+(rec.total?' · 共 '+rec.total+' 条战绩':'')+' · 实时同步';
     src.style.color='#9ff6ff';
   }
 }
+function applyWeekRecord(rec){
+  if(!rec){
+    ['wkWeekScore','wkWeekName','wkWeekKills','wkWeekTime'].forEach(id=>setWkTxt(id,'--'));
+    const e=document.getElementById('wkWeekSrc');
+    if(e){ e.textContent='最近 7 天还没有人提交成绩'; e.style.color='#b9826e'; }
+    return;
+  }
+  setWkTxt('wkWeekScore', fmtNum(rec.score||0));
+  setWkTxt('wkWeekName', rec.name||'匿名驾驶员');
+  setWkTxt('wkWeekKills', fmtNum(rec.kills||0));
+  setWkTxt('wkWeekTime', rec.time||'--:--');
+  const e=document.getElementById('wkWeekSrc');
+  if(e){
+    e.innerHTML='数据来源：在线排行榜 · 最近 7 天'+(rec.total?' · 本周共 '+rec.total+' 条战绩':'')+' · 实时同步';
+    e.style.color='#9ff6ff';
+  }
+}
+function weeklyFail(which){
+  if(which==='week'){
+    const e=document.getElementById('wkWeekSrc');
+    if(e){ e.textContent='本周最佳读取失败 · 请检查网络后重开本页'; e.style.color='#ff9a8a'; }
+  }else{
+    const e=document.getElementById('weeklySrc');
+    if(e){ e.textContent='纪录读取失败 · 请检查网络后重开本页'; e.style.color='#ff9a8a'; }
+  }
+}
 function refreshWeeklyFromNet(){
-  if(typeof fetch!=='function') return;
+  const recOf=t=>({
+    name: cleanLbName(t.name)||'匿名驾驶员',
+    score: t.score,
+    time: fmtTime(t.seconds||0),
+    kills: t.kills||0,
+    date: wkDate(t.created_at)
+  });
+  if(typeof fetch!=='function'){ weeklyFail('all'); weeklyFail('week'); return; }
+  /* ① 全站最高（不限难度 / 模式） */
   lbFetch(LB_API+'?mode=all&diff=all&limit=1').then(d=>{
-    if(!d||!d.ok||!Array.isArray(d.items)||!d.items.length) return;
-    const t=d.items[0];
-    if(!(t&&t.score>0)) return;
-    applyWeeklyRecord({
-      name: cleanLbName(t.name)||'匿名驾驶员',
-      score: t.score,
-      time: fmtTime(t.seconds||0),
-      kills: t.kills||0,
-      date: (function(ts){
-        const dd=new Date((ts||0)*1000);
-        return (dd.getMonth()+1)+'.'+dd.getDate();
-      })(t.created_at),
-      total: d.total
-    });
-  }).catch(()=>{});
+    if(!weeklyOpen) return;
+    if(!d||!d.ok){ weeklyFail('all'); return; }
+    const arr=Array.isArray(d.items)?d.items:[];
+    if(!arr.length){ const e=document.getElementById('weeklySrc');
+      if(e){ e.textContent='排行榜还是空的 · 去打一局留下第一个纪录'; e.style.color='#b9826e'; } return; }
+    const t=arr[0];
+    applyWeeklyRecord({ name:recOf(t).name, score:t.score, time:fmtTime(t.seconds||0),
+      kills:t.kills||0, date:wkDate(t.created_at), total:d.total });
+  }).catch(()=>{ if(weeklyOpen) weeklyFail('all'); });
+  /* ② 本周最佳（最近 7 天，需要服务端 scores.js 支持 days 参数） */
+  lbFetch(LB_API+'?mode=all&diff=all&limit=1&days=7').then(d=>{
+    if(!weeklyOpen) return;
+    if(!d||!d.ok){ weeklyFail('week'); return; }
+    if(!d.filter || d.filter.days!==7){
+      /* 服务端还是旧版（不认识 days 参数）→ 宁可说不可用，也不拿全站纪录冒充本周 */
+      const e=document.getElementById('wkWeekSrc');
+      if(e){ e.textContent='服务端还没更新（functions/api/scores.js）· 本周榜暂不可用'; e.style.color='#ff9a8a'; }
+      ['wkWeekScore','wkWeekName','wkWeekKills','wkWeekTime'].forEach(id=>setWkTxt(id,'--'));
+      return;
+    }
+    const arr=Array.isArray(d.items)?d.items:[];
+    if(!arr.length){ applyWeekRecord(null); return; }
+    const t=arr[0];
+    applyWeekRecord({ name:recOf(t).name, score:t.score, time:fmtTime(t.seconds||0),
+      kills:t.kills||0, date:wkDate(t.created_at), total:d.total });
+  }).catch(()=>{ if(weeklyOpen) weeklyFail('week'); });
 }
 function closeWeekly(){ weeklyOpen=false; refreshMenu(); }
 
@@ -6833,6 +6919,8 @@ function bindUI(){
   /* 排行榜 / 驾驶员代号 */
   const bl=g('btnLb');
   if(bl) bl.onclick=()=>showLeaderboard(state===ST.OVER?'over':'menu');
+  const bsc=g('btnShareCard');
+  if(bsc) bsc.onclick=()=>openShareCard();
   const ni=g('lbNameInput');
   if(ni){
     /* 输入框里打字不能被全局键盘监听吃掉（WASD 移动 / Enter 开局 / 空格射击） */
@@ -6951,7 +7039,7 @@ function refreshMenu(){
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.9.0 · 超级 BOSS</b></span>
+      <span>BUILD <b>v11.0.0 · 战绩卡片 + 纪录上云</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
       <span id="lbNet">排行榜 <b>${lbNetLabel}</b></span>
@@ -7297,8 +7385,9 @@ function showGameOver(){
     ${win?'<div class="hint" style="color:#a8ffd8">✓ 极限挑战达成</div>':''}
     ${nb?'<div class="hint" style="color:#9ff6ff">★ 新纪录 ★</div>':''}
     <div id="lbStatus" class="lbStatus">${lbStatusHTML()}</div>
-    <div class="btnGroup g3">
+    <div class="btnGroup g2">
       <button id="btnRestart">再 来 一 局</button>
+      <button class="ghost" id="btnShareCard">🖼 战 绩 卡 片</button>
       <button class="ghost" id="btnMenu">返回菜单</button>
       <button class="ghost" id="btnLb">🏆 排 行 榜</button>
     </div>
@@ -7308,12 +7397,246 @@ function showGameOver(){
 
 
 /* ============================================================
+   v11.0.0 战绩分享卡片
+   · 纯 Canvas 2D 离屏画一张 1080×1350 PNG（不加载任何外部图片/字体文件）
+   · 打开后是独立弹层 #shareCardMask：预览 + 保存图片 + 系统分享
+   · 任何一步失败都只 showToast 降级，绝不影响结算与再开一局
+   ============================================================ */
+let shareOpen=false, shareUrl='', shareBlob=null;
+
+function scRound(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y); c.lineTo(x+w-r,y); c.quadraticCurveTo(x+w,y,x+w,y+r);
+  c.lineTo(x+w,y+h-r); c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r);
+  c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y); c.closePath();
+}
+function scFont(c,px){
+  c.font='900 '+px+'px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif';
+}
+function scText(c,txt,x,y,px,color,glow,align,grad){
+  scFont(c,px);
+  c.textAlign=align||'center'; c.textBaseline='middle';
+  if(glow){ c.shadowColor=glow; c.shadowBlur=Math.max(6,px*0.32); }
+  c.fillStyle=grad||color;
+  c.fillText(txt,x,y);
+  c.shadowBlur=0; c.shadowColor='transparent';
+}
+/* 逐字加宽：Canvas 的 letterSpacing 兼容性不稳，自己画空格最保险 */
+function scSpaced(s){ return String(s).split('').join(' '); }
+
+function drawShareCard(){
+  const CW=1080, CH=1350;
+  let c;
+  try{ c=document.createElement('canvas'); c.width=CW; c.height=CH; }catch(e){ return null; }
+  const x=c.getContext('2d');
+  if(!x) return null;
+
+  /* ---- 背景：暗红底（沿用元旦款配色） ---- */
+  const bg=x.createRadialGradient(CW/2,CH*0.32,60,CW/2,CH*0.52,CW*0.95);
+  bg.addColorStop(0,'#3a1018'); bg.addColorStop(0.55,'#1a0609'); bg.addColorStop(1,'#070203');
+  x.fillStyle=bg; x.fillRect(0,0,CW,CH);
+
+  /* ---- 透视地面网格（静态线条，非动画） ---- */
+  x.save();
+  x.lineWidth=1.5; x.strokeStyle='rgba(255,150,70,.15)';
+  for(let i=0;i<=22;i++){
+    const t=i/22, bx=(CW+760)*t-380;
+    x.beginPath(); x.moveTo(CW/2+(bx-CW/2)*0.12,1000); x.lineTo(bx,CH); x.stroke();
+  }
+  for(let i=1;i<=8;i++){
+    const y=1000+Math.pow(i/8,2.1)*(CH-1000);
+    x.globalAlpha=0.55*(1-i/9);
+    x.beginPath(); x.moveTo(0,y); x.lineTo(CW,y); x.stroke();
+  }
+  x.restore();
+
+  /* ---- 顶部标题 ---- */
+  x.fillStyle='rgba(255,200,110,.55)'; x.fillRect(CW/2-230,74,460,3);
+  const tg=x.createLinearGradient(0,100,0,210);
+  tg.addColorStop(0,'#fffdf0'); tg.addColorStop(0.55,'#ffe08a'); tg.addColorStop(1,'#ff7a3c');
+  scText(x,'NEON DRIFT',CW/2,158,96,'#ffe08a','rgba(255,150,60,.85)','center',tg);
+  scText(x,'无 尽 生 存 · ENDLESS ROGUELITE',CW/2,236,24,'#e0ad84');
+  /* 分隔能量线 */
+  const el=x.createLinearGradient(110,0,CW-110,0);
+  el.addColorStop(0,'rgba(255,215,106,0)'); el.addColorStop(0.5,'rgba(255,215,106,.9)');
+  el.addColorStop(1,'rgba(255,215,106,0)');
+  x.fillStyle=el; x.fillRect(110,272,CW-220,2);
+
+  /* ---- 主面板 ---- */
+  const win=!!quickClear;
+  const px0=80, py0=298, pw=CW-160, ph=520;
+  scRound(x,px0,py0,pw,ph,26);
+  const pg=x.createLinearGradient(0,py0,0,py0+ph);
+  pg.addColorStop(0,'rgba(60,18,22,.78)'); pg.addColorStop(1,'rgba(20,6,10,.86)');
+  x.fillStyle=pg; x.fill();
+  x.lineWidth=1.6; x.strokeStyle='rgba(255,200,110,.30)'; x.stroke();
+
+  /* 本局结局（阵亡=元旦快乐 / 速通=区域肃清） */
+  scText(x, win?'区 域 肃 清':'元 旦 快 乐', px0+44, py0+52, 34, win?'#a8ffd8':'#ffd76a',
+         win?'rgba(34,255,154,.55)':'rgba(255,140,60,.55)','left');
+
+  /* 驾驶员 + 难度/模式 */
+  const fk=store.difficulty||'standard';
+  const dlabel=(DIFFICULTY[fk]&&DIFFICULTY[fk].label)||'简单';
+  const mlabel=(gameMode==='quick')?'速通':'标准';
+  scText(x, lbName(), px0+44, py0+112, 42, '#ffeede', null, 'left');
+  scText(x, dlabel+'模式 · '+mlabel, px0+pw-44, py0+112, 28, '#ffd76a', null, 'right');
+
+  /* 分数：位数越多字号越小，保证不出框；右侧留出评级徽章的位置 */
+  const rk=rankOf(score);
+  const bx=px0+pw-92, by=py0+306, br=62;
+  const scLeft=px0+44, scRight=bx-br-34;
+  const scCx=(scLeft+scRight)/2, scCw=scRight-scLeft;
+  const scStr=String(Math.round(score));
+  const bigPx=Math.min(150, Math.max(56, Math.floor(scCw*0.90/(0.62*Math.max(1,scStr.length)))));
+  scText(x,'最 终 分 数  ·  SCORE', scCx, py0+196, 24, '#e0ad84');
+  const sg=x.createLinearGradient(0,py0+230,0,py0+390);
+  sg.addColorStop(0,'#fffdf0'); sg.addColorStop(0.55,'#ffe08a'); sg.addColorStop(1,'#ff7a3c');
+  scText(x, scStr, scCx, py0+306, bigPx, '#ffe08a', 'rgba(255,160,60,.80)', 'center', sg);
+
+  /* 评级徽章 */
+  x.save();
+  x.beginPath(); x.arc(bx,by,br,0,Math.PI*2);
+  x.fillStyle='rgba(255,200,110,.10)'; x.fill();
+  x.lineWidth=3; x.strokeStyle='rgba(255,200,110,.75)';
+  x.shadowColor='rgba(255,150,60,.7)'; x.shadowBlur=18; x.stroke();
+  x.restore();
+  scText(x, rk.r, bx, by-6, 62, '#ffd76a', 'rgba(255,150,60,.8)');
+  scText(x, rk.t, bx, by+40, 15, '#e0ad84');
+
+  /* 细分隔线 */
+  x.fillStyle='rgba(255,200,110,.16)';
+  x.fillRect(px0+40, py0+398, pw-80, 1);
+
+  /* 数据行：5 列 */
+  const stats=[['存活时间',fmtTime(time)],['到达波次',String(wave)],
+               ['击杀数',String(kills)],['等级',String(player.level)],
+               ['最高连杀','x'+comboBest]];
+  const cw=(pw-88)/5, cx0=px0+44;
+  stats.forEach((s,i)=>{
+    const cx=cx0+cw*i+cw/2;
+    scText(x, s[0], cx, py0+436, 21, '#c99a84');
+    scText(x, s[1], cx, py0+482, 38, '#ffeede');
+  });
+
+  /* ---- 排名区 ---- */
+  let rankTxt='OFFLINE · 本机战绩';
+  if(lastRun && lastRun.status==='ok' && lastRun.rank)
+    rankTxt='全站第 '+lastRun.rank+' 名'+(lastRun.total?' / 共 '+lastRun.total+' 条':'');
+  const rg=x.createLinearGradient(0,880,0,940);
+  rg.addColorStop(0,'#fffdf0'); rg.addColorStop(1,'#ffd76a');
+  scText(x, rankTxt, CW/2, 908, 46, '#ffd76a', 'rgba(255,150,60,.5)', 'center', rg);
+  const d=new Date();
+  scText(x, d.getFullYear()+'.'+(d.getMonth()+1)+'.'+d.getDate()+'  ·  v'+LB_VER,
+         CW/2, 960, 22, '#b9826e');
+
+  /* ---- 页脚 ---- */
+  x.fillStyle='rgba(255,200,110,.22)'; x.fillRect(180,1042,CW-360,1);
+  scText(x,'game01-pro.pages.dev', CW/2, 1104, 34, '#ffeede');
+  scText(x, (AUTHOR.studio||'')+'  ·  抖音 '+(AUTHOR.douyin||''), CW/2, 1156, 22, '#e0ad84');
+  scText(x,'来 挑 战 我 的 分 数', CW/2, 1226, 26, '#ffd76a', 'rgba(255,150,60,.45)');
+  return c;
+}
+
+function shareCardBlob(){
+  return new Promise((res,rej)=>{
+    const c=drawShareCard();
+    if(!c) return rej(new Error('NO_CANVAS'));
+    if(c.toBlob){
+      try{ c.toBlob(b=> b?res(b):rej(new Error('TOBLOB_NULL')), 'image/png'); }
+      catch(e){ rej(e); }
+    }else{
+      try{
+        const dd=c.toDataURL('image/png').split(',')[1];
+        const bin=atob(dd), u8=new Uint8Array(bin.length);
+        for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+        res(new Blob([u8],{type:'image/png'}));
+      }catch(e){ rej(e); }
+    }
+  });
+}
+
+function openShareCard(){
+  if(shareOpen) return;
+  shareCardBlob().then(blob=>{
+    shareBlob=blob;
+    if(shareUrl){ try{ URL.revokeObjectURL(shareUrl); }catch(e){} }
+    try{ shareUrl=URL.createObjectURL(blob); }
+    catch(e){ return showToast('当前浏览器无法预览图片，请直接保存'); }
+    paintShareCard();
+  }).catch(e=>{ showToast('卡片生成失败：'+((e&&e.message)||e)); });
+}
+
+function paintShareCard(){
+  closeShareCard(true);
+  const mask=document.createElement('div'); mask.id='shareCardMask';
+  const img=document.createElement('img');
+  img.alt='NEON DRIFT 战绩卡片'; img.src=shareUrl;
+  mask.appendChild(img);
+
+  const row=document.createElement('div'); row.className='scRow';
+  const bSave=document.createElement('button');
+  bSave.id='btnCardSave'; bSave.textContent='⬇  保存图片';
+  bSave.onclick=()=>downloadShareCard();
+  row.appendChild(bSave);
+
+  /* 系统分享（手机端）：只有浏览器明确支持文件分享时才出现 */
+  try{
+    if(typeof navigator!=='undefined' && navigator.canShare && typeof File!=='undefined'){
+      const f=new File([shareBlob],'neon-drift-card.png',{type:'image/png'});
+      if(navigator.canShare({files:[f]})){
+        const bS=document.createElement('button');
+        bS.id='btnCardShare'; bS.className='ghost'; bS.textContent='📤  分 享';
+        bS.onclick=()=>{ try{ navigator.share({files:[f],title:'NEON DRIFT 战绩'}).catch(()=>{}); }catch(e){} };
+        row.appendChild(bS);
+      }
+    }
+  }catch(e){}
+
+  const bClose=document.createElement('button');
+  bClose.id='btnCardClose'; bClose.className='ghost'; bClose.textContent='关 闭';
+  bClose.onclick=()=>closeShareCard();
+  row.appendChild(bClose);
+  mask.appendChild(row);
+
+  const tip=document.createElement('div'); tip.className='scTip';
+  tip.textContent='手机端也可直接长按图片保存 / 分享';
+  mask.appendChild(tip);
+
+  /* 点遮罩空白关闭；点图片本身不关 */
+  mask.addEventListener('pointerdown',e=>{ if(e.target===mask) closeShareCard(); });
+  document.body.appendChild(mask);
+  shareOpen=true;
+}
+
+function downloadShareCard(){
+  if(!shareUrl) return showToast('卡片还没生成好');
+  try{
+    const a=document.createElement('a');
+    a.href=shareUrl; a.download='neon-drift-'+Date.now()+'.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    showToast('已保存到下载目录');
+  }catch(e){ showToast('请长按图片保存'); }
+}
+
+function closeShareCard(keep){
+  const m=document.getElementById('shareCardMask');
+  if(m && m.parentNode) m.parentNode.removeChild(m);
+  shareOpen=false;
+  if(!keep){
+    if(shareUrl){ try{ URL.revokeObjectURL(shareUrl); }catch(e){} }
+    shareUrl=''; shareBlob=null;
+  }
+}
+
+/* ============================================================
    排行榜：Cloudflare Pages Functions + D1
    · 每次结算立即记录，不依赖 700ms 后是否弹出结算面板
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.9.0';
+const LB_API='/api/scores', LB_VER='11.0.0';
 let runId='', lastRun=null, lbOpen=false;
 let lbProbeDone=false, lbOnline=null, lbReqToken=0, lbNetLabel='检测中';
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
