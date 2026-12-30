@@ -18,7 +18,7 @@
 
 const LIMITS = {
   nameMin: 1, nameMax: 14,
-  scoreMax: 2_000_000,
+  scoreMax: 100_000_000,   // v1.1：2,000,000 → 1 亿（用户 2026-12-30 要求；榜首已顶到旧上限）
   secondsMax: 86_400,
   waveMax: 999,
   killsMax: 2_000_000,
