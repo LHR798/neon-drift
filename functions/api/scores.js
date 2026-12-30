@@ -39,7 +39,8 @@ const LIMITS = {
 };
 
 const MODES = ['standard', 'quick'];
-const DIFFS = ['casual', 'standard', 'hard'];
+/* v10.8.2：新增 brutal（困难）—— 客户端难度档位是 casual=练手 / standard=简单 / hard=普通 / brutal=困难 */
+const DIFFS = ['casual', 'standard', 'hard', 'brutal'];
 const RANKS = ['D', 'C', 'B', 'A', 'S'];
 const VER_MAX = 24;
 
@@ -148,11 +149,13 @@ async function withSchemaRetry(db, fn) {
   }
 }
 
-/* 筛选条件：mode / diff 的值已白名单化，SQL 里不拼用户输入 */
-function whereClause(mode, diff) {
+/* 筛选条件：mode / diff 的值已白名单化，SQL 里不拼用户输入。
+   v11.0.0：新增 since（epoch 秒，含当天）——用于「本周最佳 = 最近 7 天」这类时间窗查询。 */
+function whereClause(mode, diff, since) {
   const parts = [], binds = [];
   if (mode !== 'all') { parts.push('mode = ?'); binds.push(mode); }
   if (diff !== 'all') { parts.push('difficulty = ?'); binds.push(diff); }
+  if (since != null) { parts.push('created_at >= ?'); binds.push(since); }
   return { sql: parts.length ? ' WHERE ' + parts.join(' AND ') : '', binds };
 }
 function bindAll(stmt, arr) {
@@ -189,7 +192,11 @@ export async function onRequestGet(context) {
   const diff = DIFFS.includes(q.get('diff')) ? q.get('diff') : 'all';
   const limit = int(q.get('limit'), 1, LIMITS.limitMax, 50);
   const myName = cleanName(q.get('name') || '');
-  const w = whereClause(mode, diff);
+  /* v11.0.0：days=1..90 → 只看最近 N 天（首页「本周最佳」用 days=7）。
+     不传 = 0 = 不限制时间（全站最高）。值会夹到 0..90，非法值当 0。 */
+  const days = int(q.get('days'), 0, 90, 0);
+  const since = days > 0 ? Math.floor(Date.now() / 1000) - days * 86400 : null;
+  const w = whereClause(mode, diff, since);
 
   try {
     return await withSchemaRetry(env.DB, async () => {
@@ -226,7 +233,8 @@ export async function onRequestGet(context) {
 
     return json({
       ok: true,
-      filter: { mode, diff, limit },
+      /* filter 里回显 days：前端据此判断「服务端是否支持时间窗」，旧版服务端没有这个字段 */
+      filter: { mode, diff, limit, days },
       items: rows.results || [],
       total: tot ? tot.n : 0,
       myRank, myBest,
