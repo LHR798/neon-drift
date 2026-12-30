@@ -778,7 +778,220 @@
    架构：固定 60Hz 逻辑步 / 可变帧率渲染 / 1280x720 逻辑坐标
    ============================================================ */
 
-const W=1280, H=720;
+const W=1280, H=720;      // 屏幕逻辑尺寸：HUD / 摇杆 / 信箱换算仍然用它
+/* ============================================================
+   v10.7.0 大地图：世界比一屏大 2.25 倍（2880×1620 ≈ 5 屏面积），
+   摄像机 camX/camY 跟着玩家走。坐标分两套，别混：
+   · 世界坐标：玩家 / 敌人 / 子弹 / 掉落 / 掩体 / 飘字 / 冲击环 → [0,WW]×[0,WH]
+   · 屏幕坐标：HUD / 摇杆 / 按钮 / 屏闪 / 暗角 / 受击扇形 → [0,W]×[0,H]
+   render() 在 ctx.save() 之后 translate(-camX,-camY)，所以屏幕空间的绘制
+   必须留在那对 save/restore 之外（或 restore 之后）。
+   ============================================================ */
+const WW=2880, WH=1620;
+let camX=(WW-W)/2, camY=(WH-H)/2;
+/* 掩体：挡玩家走位，也吸收所有子弹（我方 / 敌方 / Boss 弹幕）。
+   敌方单位是悬浮机械体，不会被挡也不会绕行 —— 躲掩体只是避开弹幕，
+   贴脸怪照样能撞到你，所以不能一直蹲着。布局上下左右对称，中央留出生空场。 */
+const COVERS=[
+  {x:1020,y:580, w:180,h:40}, {x:1680,y:580, w:180,h:40},
+  {x:1020,y:1000,w:180,h:40}, {x:1680,y:1000,w:180,h:40},
+  {x:520, y:560, w:40, h:220},{x:2320,y:560, w:40, h:220},
+  {x:520, y:900, w:40, h:220},{x:2320,y:900, w:40, h:220},
+  {x:260, y:260, w:150,h:40}, {x:2470,y:260, w:150,h:40},
+  {x:260, y:1320,w:150,h:40}, {x:2470,y:1320,w:150,h:40},
+  /* v10.8.0：内圈再加 4 根立柱掩体，把「中心空场→外圈」的过渡填起来，
+     玩家在屏幕中间区域也有东西可绕；依旧关于 (1440,810) 对称。 */
+  {x:1200,y:300, w:40,h:140},{x:1640,y:300, w:40,h:140},
+  {x:1200,y:1180,w:40,h:140},{x:1640,y:1180,w:40,h:140}
+];
+/* 圆（玩家）vs 掩体：推到矩形最近点之外，贴墙时可沿边滑行。
+   只推位置不改速度，手感与撞世界边界一致。 */
+function coverPush(o){
+  const r=o.r||0;
+  for(let i=0;i<COVERS.length;i++){
+    const c=COVERS[i];
+    if(o.x+r<=c.x||o.x-r>=c.x+c.w||o.y+r<=c.y||o.y-r>=c.y+c.h) continue;
+    const nx=clamp(o.x,c.x,c.x+c.w), ny=clamp(o.y,c.y,c.y+c.h);
+    const dx=o.x-nx, dy=o.y-ny, d2=dx*dx+dy*dy;
+    if(d2>1e-6){
+      const d=Math.sqrt(d2); if(d>=r) continue;
+      const k=(r-d)/d; o.x+=dx*k; o.y+=dy*k;
+    } else {                                  // 圆心已在矩形内：推向最近的一条边
+      const l=o.x-c.x, rr=c.x+c.w-o.x, t=o.y-c.y, b=c.y+c.h-o.y;
+      const m=Math.min(l,rr,t,b);
+      if(m===l) o.x=c.x-r; else if(m===rr) o.x=c.x+c.w+r;
+      else if(m===t) o.y=c.y-r; else o.y=c.y+c.h+r;
+    }
+  }
+}
+/* 点（子弹）是否被掩体挡住：命中返回该掩体，未命中返回 null */
+function coverHit(x,y,pad){
+  for(let i=0;i<COVERS.length;i++){
+    const c=COVERS[i];
+    if(x>=c.x-pad && x<=c.x+c.w+pad && y>=c.y-pad && y<=c.y+c.h+pad) return c;
+  }
+  return null;
+}
+
+/* ---------- v10.8.1：敌人也被掩体挡住 ----------
+   之前只有玩家（coverPush(p)）和子弹（coverHit）和掩体有交互，
+   敌人是直接 e.x+=vx*dt 改坐标 —— 于是怪物能「穿墙」从掩体里走出来。
+   这里给敌人补上同样的圆 vs 矩形推出，并额外做「绕行」：
+   单独推出会让整排敌人顶着掩体正面原地抖，所以撞墙时把速度的法向分量削掉、
+   再补一点切向分量（方向按 e.covDir 固定，同一个敌人不会左右摇摆），
+   看起来就是贴着掩体边缘滑过去。Boss 不拦（半径 58~76 比掩体还粗，
+   拦住反而会被玩家用立柱卡成木桩）。 */
+function coverPushEnemy(e){
+  const r=e.r||0;
+  let nx=0, ny=0, hit=false;
+  for(let i=0;i<COVERS.length;i++){
+    const c=COVERS[i];
+    if(e.x+r<=c.x||e.x-r>=c.x+c.w||e.y+r<=c.y||e.y-r>=c.y+c.h) continue;
+    const px=clamp(e.x,c.x,c.x+c.w), py=clamp(e.y,c.y,c.y+c.h);
+    const dx=e.x-px, dy=e.y-py, d2=dx*dx+dy*dy;
+    if(d2>1e-6){
+      const d=Math.sqrt(d2); if(d>=r) continue;
+      const k=(r-d)/d; e.x+=dx*k; e.y+=dy*k; nx+=dx/d; ny+=dy/d;
+    } else {
+      const l=e.x-c.x, rr=c.x+c.w-e.x, t=e.y-c.y, b=c.y+c.h-e.y;
+      const m=Math.min(l,rr,t,b);
+      if(m===l){ e.x=c.x-r; nx-=1; } else if(m===rr){ e.x=c.x+c.w+r; nx+=1; }
+      else if(m===t){ e.y=c.y-r; ny-=1; } else { e.y=c.y+c.h+r; ny+=1; }
+    }
+    hit=true;
+  }
+  if(hit){
+    const nl=Math.hypot(nx,ny)||1; nx/=nl; ny/=nl;
+    const vn=e.vx*nx+e.vy*ny;
+    if(vn<0){ e.vx-=vn*nx; e.vy-=vn*ny; }        // 削掉撞墙的法向速度
+    const dir=e.covDir||(e.covDir=(Math.random()<0.5?-1:1));
+    const tx=-ny, ty=nx;
+    const vt=e.vx*tx+e.vy*ty;
+    const spd=e.spd||0;
+    if(spd>0 && Math.abs(vt)<spd*0.5){           // 切向几乎是 0 才补，避免叠速
+      e.vx+=tx*spd*0.5*dir; e.vy+=ty*spd*0.5*dir;
+    }
+  }
+  return hit;
+}
+/* ---------- v10.8.0 大地图「分区 + 地标 + 地面纹理」 ----------
+   地图从 1 屏放大到 5 屏之后，纯 2×2 平铺背景太空、没有方向参照。
+   这里做三件事，全部不改玩法：
+   1) 把世界切成 3 列 × 2 行 = 6 个扇区，每区一个代号 + 名字 + 极淡的色调；
+   2) 每区一个「信标」地标（地面双环 + 旋转刻线 + 微光），用来定位、也当视觉锚点；
+   3) 一张 0.5 倍的分辨率的世界地面纹理（裂纹 / 碎屑 / 分区虚线），
+      每帧只按摄像机裁一块画出来（1 次 drawImage），几乎零成本。 */
+const ZONES=[
+  {id:'A1', name:'残响谷',   col:[255,150,90]},
+  {id:'B1', name:'中枢走廊', col:[110,205,255]},
+  {id:'C1', name:'幽蓝哨站', col:[185,150,255]},
+  {id:'A2', name:'余烬带',   col:[255,110,90]},
+  {id:'B2', name:'静默区',   col:[120,250,220]},
+  {id:'C2', name:'远哨废墟', col:[255,200,110]}
+];
+const ZONE_W=WW/3, ZONE_H=WH/2;
+function zoneIndexOf(x,y){
+  const c=clamp(Math.floor(x/ZONE_W),0,2), r=y<ZONE_H?0:1;
+  return r*3+c;
+}
+/* 每个扇区一个地标（位置避开掩体与中心出生空场） */
+const LANDMARKS=[
+  {x:480, y:250,  col:[255,150,90]},  {x:2300,y:250,  col:[185,150,255]}, {x:1440,y:210,  col:[110,205,255]},
+  {x:480, y:1330, col:[255,110,90]},  {x:2300,y:1330, col:[255,200,110]}, {x:1440,y:1350, col:[120,250,220]}
+];
+let floorCanvas=null;
+function buildFloor(){
+  const sc=0.5, w=Math.round(WW*sc), h=Math.round(WH*sc);
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const x=c.getContext('2d');
+  x.save(); x.scale(sc,sc);
+  /* 分区底色：非常淡的色差，只用来区分「我换区了」 */
+  for(let i=0;i<6;i++){
+    const Z=ZONES[i], cx=(i%3)*ZONE_W, cy=i<3?0:ZONE_H;
+    x.fillStyle=rgba(Z.col[0],Z.col[1],Z.col[2],0.045);
+    x.fillRect(cx,cy,ZONE_W,ZONE_H);
+    /* 区中心向外的一圈柔和光斑，减少大片纯色 */
+    const rg=x.createRadialGradient(cx+ZONE_W/2,cy+ZONE_H/2,0,cx+ZONE_W/2,cy+ZONE_H/2,ZONE_W*0.62);
+    rg.addColorStop(0,rgba(Z.col[0],Z.col[1],Z.col[2],0.055));
+    rg.addColorStop(1,'rgba(0,0,0,0)');
+    x.fillStyle=rg; x.fillRect(cx,cy,ZONE_W,ZONE_H);
+  }
+  /* 分区虚线 */
+  x.strokeStyle='rgba(255,205,130,0.10)'; x.lineWidth=3; x.setLineDash([26,22]);
+  for(let i=1;i<3;i++){ x.beginPath(); x.moveTo(i*ZONE_W,0); x.lineTo(i*ZONE_W,WH); x.stroke(); }
+  x.beginPath(); x.moveTo(0,ZONE_H); x.lineTo(WW,ZONE_H); x.stroke();
+  x.setLineDash([]);
+  /* 裂纹：一条条折线，暗色描边让它像地面的裂缝 */
+  for(let i=0;i<34;i++){
+    let px=Math.random()*WW, py=Math.random()*WH, a=Math.random()*TAU;
+    x.beginPath(); x.moveTo(px,py);
+    const seg=4+((Math.random()*5)|0);
+    for(let k=0;k<seg;k++){
+      a+=(Math.random()-0.5)*0.9; const len=40+Math.random()*130;
+      px+=Math.cos(a)*len; py+=Math.sin(a)*len; x.lineTo(px,py);
+    }
+    x.strokeStyle='rgba(255,190,130,'+(0.035+Math.random()*0.05).toFixed(3)+')';
+    x.lineWidth=1.5+Math.random()*1.8; x.stroke();
+  }
+  /* 碎屑 / 尘点 */
+  for(let i=0;i<460;i++){
+    const px=Math.random()*WW, py=Math.random()*WH, r=1+Math.random()*2.6;
+    x.fillStyle='rgba(255,220,190,'+(0.03+Math.random()*0.09).toFixed(3)+')';
+    x.beginPath(); x.arc(px,py,r,0,TAU); x.fill();
+  }
+  /* 地标脚下的同心圆刻线（静态部分，动的那圈在 drawLandmarks 里画） */
+  for(const L of LANDMARKS){
+    x.strokeStyle=rgba(L.col[0],L.col[1],L.col[2],0.16); x.lineWidth=3;
+    x.beginPath(); x.arc(L.x,L.y,84,0,TAU); x.stroke();
+    x.strokeStyle='rgba(255,225,180,0.07)'; x.lineWidth=1.5;
+    for(let k=0;k<8;k++){
+      const a=k*TAU/8+0.3;
+      x.beginPath(); x.moveTo(L.x+Math.cos(a)*74,L.y+Math.sin(a)*74);
+      x.lineTo(L.x+Math.cos(a)*84,L.y+Math.sin(a)*84); x.stroke();
+    }
+  }
+  x.restore();
+  floorCanvas=c;
+}
+/* 每帧只画摄像机可见的那一块（世界坐标里调用） */
+function drawFloor(){
+  if(!floorCanvas) return;
+  const s=floorCanvas.width/WW;
+  ctx.drawImage(floorCanvas, camX*s, camY*s, W*s, H*s, camX, camY, W, H);
+}
+/* 地标：地面一圈会转的虚线环 + 中心三角 + 柔光（全部轻量矢量，视野外直接跳过） */
+function drawLandmarks(){
+  for(let i=0;i<LANDMARKS.length;i++){
+    const L=LANDMARKS[i];
+    if(L.x<camX-140||L.x>camX+W+140||L.y<camY-140||L.y>camY+H+140) continue;
+    const pu=0.5+0.5*Math.sin(time*1.5+i*1.3);
+    ctx.save();
+    ctx.translate(L.x,L.y);
+    ctx.globalCompositeOperation='lighter';
+    drawGlow(0,0,120, L.col[0],L.col[1],L.col[2], 0.10+0.07*pu);
+    ctx.globalCompositeOperation='source-over';
+    ctx.strokeStyle=rgba(L.col[0],L.col[1],L.col[2],0.30+0.18*pu);
+    ctx.lineWidth=3;
+    ctx.setLineDash([16,12]);
+    ctx.lineDashOffset=-time*22;
+    ctx.beginPath(); ctx.arc(0,0,62,0,TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    // 中心三角（慢慢转）
+    ctx.rotate(time*0.35);
+    ctx.strokeStyle=rgba(L.col[0],L.col[1],L.col[2],0.55);
+    ctx.lineWidth=2.5;
+    ctx.beginPath();
+    for(let k=0;k<3;k++){
+      const a=-Math.PI/2+k*TAU/3;
+      const px=Math.cos(a)*26, py=Math.sin(a)*26;
+      if(k===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.closePath(); ctx.stroke();
+    ctx.fillStyle=rgba(L.col[0],L.col[1],L.col[2],0.75);
+    ctx.beginPath(); ctx.arc(0,0,4.5,0,TAU); ctx.fill();
+    ctx.restore();
+  }
+}
 const MAX_FRAME=0.25;
 /* 逻辑步长改为动态：随设备能力在 60→185Hz 之间升降（见 refresh.js 区块） */
 let FIXED_DT=1/60, MAX_STEPS=8;
@@ -1327,22 +1540,22 @@ function buildBg(){
   const g=x.createLinearGradient(0,0,0,H);
   g.addColorStop(0,'#1a0611'); g.addColorStop(0.55,'#0d0307'); g.addColorStop(1,'#170512');
   x.fillStyle=g; x.fillRect(0,0,W,H);
-  // 星云
+  /* v10.7.0：这张缓存只当「瓦片」用 —— 按 3×3 平移副本画星云，左右/上下拼接时
+     才不会出现硬接缝；世界放大到 2880×1620 也不用更大的缓存画布（显存不变）。
+     世界边框不再烘焙在这里，改由 drawWorldFrame() 在世界坐标里画（真的贴着世界边缘）。 */
   const neb=[[210,150,340,'rgba(215,60,45,0.17)'],[1060,540,380,'rgba(255,150,40,0.14)'],
              [640,360,300,'rgba(255,80,120,0.08)'],[100,640,260,'rgba(255,60,40,0.11)']];
   for(const [nx,ny,nr,nc] of neb){
-    const rg=x.createRadialGradient(nx,ny,0,nx,ny,nr);
-    rg.addColorStop(0,nc); rg.addColorStop(1,'rgba(0,0,0,0)');
-    x.fillStyle=rg; x.fillRect(nx-nr,ny-nr,nr*2,nr*2);
+    for(let ox=-W;ox<=W;ox+=W) for(let oy=-H;oy<=H;oy+=H){
+      const rg=x.createRadialGradient(nx+ox,ny+oy,0,nx+ox,ny+oy,nr);
+      rg.addColorStop(0,nc); rg.addColorStop(1,'rgba(0,0,0,0)');
+      x.fillStyle=rg; x.fillRect(nx+ox-nr,ny+oy-nr,nr*2,nr*2);
+    }
   }
-  // 网格
+  // 网格（80 整除 1280 与 720，平铺后网格线仍然连续）
   x.strokeStyle='rgba(255,170,90,0.06)'; x.lineWidth=1;
-  for(let gx=0;gx<=W;gx+=80){ x.beginPath(); x.moveTo(gx+.5,0); x.lineTo(gx+.5,H); x.stroke(); }
-  for(let gy=0;gy<=H;gy+=80){ x.beginPath(); x.moveTo(0,gy+.5); x.lineTo(W,gy+.5); x.stroke(); }
-  // 边框
-  x.strokeStyle='rgba(255,200,110,0.32)'; x.lineWidth=2; x.strokeRect(1,1,W-2,H-2);
-  x.strokeStyle='rgba(255,200,110,0.09)'; x.lineWidth=1;
-  x.strokeRect(14,14,W-28,H-28);
+  for(let gx=0;gx<W;gx+=80){ x.beginPath(); x.moveTo(gx+.5,0); x.lineTo(gx+.5,H); x.stroke(); }
+  for(let gy=0;gy<H;gy+=80){ x.beginPath(); x.moveTo(0,gy+.5); x.lineTo(W,gy+.5); x.stroke(); }
   x.restore();
   bgCanvas=c;
   // 视差星层：远/中/近
@@ -1368,19 +1581,32 @@ function buildBg(){
     starLayers.push({img:sc, px:L.px});
   }
 }
-/* 视差星空：按玩家相对中心的偏移反向滚动，4 张平铺消除边界 */
+/* 背景平铺：瓦片在世界里按 (0,0) 对齐，屏幕偏移 = k*W - camX。
+   取模后落在 (-W,0]，再补一张 2×2 就铺满整个视口。 */
+function drawBackground(){
+  const ox=-(((camX%W)+W)%W), oy=-(((camY%H)+H)%H);
+  /* v10.7.3 修复（残影）：bgCanvas 在低画质档是 0.75/0.5 倍尺寸（960×540 / 640×360），
+     之前这里没写目标宽高，瓦片就只铺到 960×540，右下角再也没人重绘 → 旧帧残留。
+     必须显式把瓦片拉伸回 W×H，画质档只影响缓存清晰度，不影响覆盖范围。 */
+  ctx.drawImage(bgCanvas, ox,   oy,   W, H);
+  ctx.drawImage(bgCanvas, ox+W, oy,   W, H);
+  ctx.drawImage(bgCanvas, ox,   oy+H, W, H);
+  ctx.drawImage(bgCanvas, ox+W, oy+H, W, H);
+}
+/* 视差星空：用摄像机偏移做反向滚动（原来用玩家相对屏幕中心的偏移，
+   等于假设屏幕中心 = 玩家，大地图下这个前提不成立）。4 张平铺消除接缝。 */
 function drawStarfield(){
-  const p=player;
-  const ox = p ? (p.x-W/2) : 0, oy = p ? (p.y-H/2) : 0;
+  const ox = camX, oy = camY;
   const layers = QUALITY.lv===2 ? 3 : QUALITY.lv===1 ? 2 : 1;
   for(let li=0;li<layers;li++){
     const L=starLayers[li];
     let dx = -ox*L.px, dy = -oy*L.px;
     dx = ((dx % W)+W)%W; dy = ((dy % H)+H)%H;
-    ctx.drawImage(L.img, dx-W, dy-H);
-    ctx.drawImage(L.img, dx,   dy-H);
-    ctx.drawImage(L.img, dx-W, dy);
-    ctx.drawImage(L.img, dx,   dy);
+    /* v10.7.3：同样要指定目标宽高（星层缓存也是缩放过的） */
+    ctx.drawImage(L.img, dx-W, dy-H, W, H);
+    ctx.drawImage(L.img, dx,   dy-H, W, H);
+    ctx.drawImage(L.img, dx-W, dy,   W, H);
+    ctx.drawImage(L.img, dx,   dy,   W, H);
   }
 }
 /* 暗角预烘焙，避免每帧建渐变 */
@@ -1623,7 +1849,8 @@ const pRings=new Pool(()=>({}),80);
 let uid=1;
 
 /* ---------- 空间网格（子弹↔敌人） ---------- */
-const CELL=96, GW=Math.ceil(W/CELL)+2, GH=Math.ceil(H/CELL)+2;
+/* 网格尺寸跟世界走（大地图 2880×1620 → 30×18 格，仍然只有几百格） */
+const CELL=96, GW=Math.ceil(WW/CELL)+2, GH=Math.ceil(WH/CELL)+2;
 const grid=[]; for(let i=0;i<GW*GH;i++) grid.push([]);
 const qout=[];
 function gi(x,y){
@@ -1725,7 +1952,7 @@ const P_BASE={dmg:11,interval:0.155,shots:1,pierce:0,speed:335,bspd:980,bsize:4.
 let player=null;
 function newPlayer(){
   return Object.assign({},P_BASE,{
-    x:W/2,y:H/2,vx:0,vy:0,r:14,hp:100,angle:-Math.PI/2,
+    x:WW/2,y:WH/2,vx:0,vy:0,r:14,hp:100,angle:-Math.PI/2,
     fireCd:0,iframe:0,recoil:0,alive:true,flame:0,level:1,xp:0,xpNeed:xpFor(1),
     upg:{},hitFlash:0,shieldFlash:0,
     /* 冲刺 */
@@ -2114,6 +2341,49 @@ const WEEKLY_BEST = {
   date:  '11.28'
 };
 const CHANGELOG = [
+  { v:'v10.8.1', d:'12.30', t:'怪物不再穿掩体', items:[
+    '修复：怪物能直接穿过掩体 —— 掩体碰撞之前只作用在玩家和子弹上，敌人的移动是直接改坐标，没有任何碰撞。现在敌人也会被掩体挡住',
+    '敌人撞到掩体时会贴着边缘绕过去，不会一整排顶着掩体正面原地抖动',
+    'Boss 不受掩体阻挡（体型比掩体粗，拦住反而会被玩家卡成木桩）',
+  ]},
+  { v:'v10.8.0', d:'12.30', t:'大地图优化 + 准星归位', items:[
+    '修复：准星和鼠标光标对不上 —— 准星用的是世界坐标（v10.7.0 起 = 鼠标 + 相机），却画在屏幕空间，于是整块跟着相机跑偏（相机越远偏得越多，甚至跑出屏幕）。现在减掉相机偏移，准星回到鼠标正下方',
+    '辅助瞄准把准星往目标上拉时，在真实鼠标位置留一个小十字，能分辨「鼠标在哪」和「子弹往哪打」',
+    '大地图分 6 个扇区（A1 残响谷 / B1 中枢走廊 / C1 幽蓝哨站 / A2 余烬带 / B2 静默区 / C2 远哨废墟）：每区有自己的底色、分区虚线和一个信标地标，换区时小地图会闪一下名字',
+    '地标 = 地面双环 + 旋转刻线 + 柔光，用来定位方向，纯视觉不挡路',
+    '新增一张世界地面纹理（裂纹 / 碎屑 / 地标刻线），只在启动时烘一次，每帧按相机裁一块画 → 地图不再是 2×2 平铺的重复贴图',
+    '内圈补 4 根立柱掩体（共 16 块），中心空场到外圈的过渡不再空旷；小地图显示当前扇区并高亮所在格',
+  ]},
+  { v:'v10.7.4', d:'12.30', t:'新增小地图', items:[
+    '右上角新增小地图：把 2880×1620 的整张大地图缩到 176×99，一眼看出自己在哪、剩余空间还有多少',
+    '地图上画：掩体（浅金块）、敌人（红点，精英/词缀更大）、Boss（橙点 + 搏动光环）、武器箱 / 增益掉落、玩家（青点）、以及当前视野框',
+    '只在战斗中显示；纯屏幕空间绘制、几十个 fillRect，不减帧',
+    '原来挤在分数面板下的「画质 / 帧率」小字并进小地图标题栏，限时挑战面板整体下移避开小地图',
+  ]},
+  { v:'v10.7.3', d:'12.30', t:'修复：真实残影（低画质档背景没铺满屏幕）', items:[
+    '根因：v10.7.0 新的 drawBackground() 画瓦片时没写目标宽高，画质降档后背景缓存变成 0.75 / 0.5 倍尺寸（960×540 / 640×360）',
+    '于是背景只盖住屏幕左上那一块，右下区域再也没有任何东西重绘 → 上一帧的敌人 / 粒子 / 掩体一直留在屏幕上叠着不消失（就是你看到的残影）',
+    '现在瓦片显式拉伸回 1280×720 再平铺；视差星空层同样补上目标宽高',
+    '低画质档只影响缓存清晰度，不再影响覆盖范围；中 / 低画质下也能正常全屏刷新',
+  ]},
+  { v:'v10.7.2', d:'12.30', t:'修复：残影 / 画面错位', items:[
+    '修复：玩家绘制块里多了一个 ctx.restore()（早期删「能量核心 / 护盾弧」时的残留）',
+    '它会提前弹掉 render() 的「相机平移」，导致残骸、粒子、飘字全部按屏幕坐标画 → 看起来就是残影、飘字乱飞',
+    '现在 save/restore 严格配对，粒子和伤害数字重新跟紧世界位置',
+  ]},
+  { v:'v10.7.1', d:'12.30', t:'大地图模式修复', items:[
+    '修复：Boss 入场落点误用了屏幕坐标 → 大地图下 Boss 会飞到「世界顶部」，进场后可能直接消失在你视野外',
+    '修复：主菜单背景飘动的装饰粒子仍按屏幕坐标发射 → 被摄像机平移后看不见了',
+    '修复：走到世界边缘时，敌人会从「贴边被修正回屏幕内」的那一侧当脸刷出来；现在只会从真正在视野外的边刷',
+  ]},
+  { v:'v10.7.0', d:'12.30', t:'大地图模式 + 掩体', items:[
+    '战场从一屏 1280×720 扩大到 2880×1620（约 5 屏面积），摄像机跟着玩家走，并朝准星方向略微提前',
+    '新增 12 块掩体：挡玩家走位、也吸收所有子弹（我方 / 敌方 / Boss 弹幕都挡）——躲弹幕要用，但自己的子弹同样被挡',
+    '敌人是悬浮机械体，不会被掩体挡住也不绕路；狙击手 / 精英 / Boss 在视野外时屏幕边缘仍会给出方位箭头',
+    '世界最外圈画了边界框，走到头一眼能看出来；背景改成无缝瓦片平铺，不会因为地图变大而多吃显存',
+    'Boss 招式跟着视口走：潮汐弹墙贴当前画面两侧生成、镜像瞬移与裂隙按新世界范围摆放、Boss 从玩家上方入场',
+    '新手引导新增一条「掩体挡子弹 · 也能躲弹幕」；v10.6.x 的老云存档读入时坐标自动按比例放大'
+  ]},
   { v:'v10.6.1', d:'12.27', t:'功能键太多，重新分组排版', items:[
     '主菜单 / 暂停 / 结算 / 最高记录 的按钮改成等宽网格：主行动一行，其余按 2 列或 3 列对齐',
     '按钮加上「内 容」「设 置」「帮 助」小分组标题，一眼分清「玩 / 看 / 调」',
@@ -2398,7 +2668,7 @@ function publishChallenge(){
   const rw=REWARDS[(Math.random()*REWARDS.length)|0];
   challenge={type:t.id, target:spec.target, prog:0, tLeft:dur, tMax:dur,
              label:spec.txt(wave), reward:rw.id, rwTxt:rw.txt, rwIco:rw.ico, done:false};
-  addText(W/2, H*0.20, '挑战 · '+spec.txt(wave), [255,225,150], 21, 2.2, true);
+  addText(camX+W/2, camY+H*0.20, '挑战 · '+spec.txt(wave), [255,225,150], 21, 2.2, true);
   Audio_.tone({type:'triangle',f1:660,f2:990,dur:0.22,gain:0.09,atk:0.01});
   flashScreen=Math.max(flashScreen,0.16);
 }
@@ -2456,7 +2726,9 @@ function resetGame(){
   /* 输入状态：玩家常是"按着方向键 / 按住鼠标 / 右摇杆还压着"时死亡的，
      不清会让新局开局角色自己跑、自动开火，或朝上局最后方向持续射击。 */
   keys.clear(); mouseDown=false; moveX=0; moveY=0;
-  mouseX=W/2; mouseY=H/2; aimX=W/2; aimY=H/2;
+  mouseX=W/2; mouseY=H/2;       // 鼠标记的是「屏幕」逻辑坐标，aim 是世界坐标
+  aimX=WW/2; aimY=WH/2;
+  camX=(WW-W)/2; camY=(WH-H)/2; // 摄像机回到世界中央（玩家出生点）
   resetAimHold();
   assistOff=0; assistTarget=null; assistRetarget=0;
   radial.open=false; radial.armed=false; radial.ptr=null;
@@ -2580,7 +2852,7 @@ function applyContract(c){
   if(c.id==='standard') player.rerolls=(player.rerolls||0)+1;
   state=ST.PLAYING; hideUI(); acc=0; last=now(); hitStop=0;
   nextContractAt=time+(gameMode==='quick'?45:120);
-  addText(W/2,H*0.3,c.label,c.col,26,1.8,true);
+  addText(camX+W/2,camY+H*0.3,c.label,c.col,26,1.8,true);
   ring(player.x,player.y,260,c.col,0.7);
   Audio_.tone({type:'triangle',f1:520,f2:900,dur:0.3,gain:0.09,atk:0.01});
 }
@@ -2599,12 +2871,28 @@ function pickType(w){
   for(const x of t){ r-=x[1]; if(r<=0) return x[0]; }
   return 'chaser';
 }
+/* 敌人生成点：贴着「当前视口」外侧一圈（不是世界边缘），
+   否则大地图下敌人得从几百像素外慢慢走过来，波次压力会被稀释。
+   视口超出世界边界时把生成点夹回世界内，避免站在角落刷屏外怪。 */
 function spawnPos(){
-  const m=48, side=(Math.random()*4)|0;
-  if(side===0) return {x:rnd(-m,W+m), y:-m};
-  if(side===1) return {x:W+m,        y:rnd(-m,H+m)};
-  if(side===2) return {x:rnd(-m,W+m), y:H+m};
-  return {x:-m, y:rnd(-m,H+m)};
+  const m=48;
+  const L=clamp(camX-m,0,WW), R=clamp(camX+W+m,0,WW);
+  const T=clamp(camY-m,0,WH), B=clamp(camY+H+m,0,WH);
+  /* v10.7.0 修复：相机贴到世界边缘时，被 clamp 回去的那条边会落进屏幕里
+     （例如 camX=0 时 L=0 就在屏幕左沿），敌人会「当着脸刷出来」。
+     先挑一条真的在视野外的边，四条都不行（极端贴角）才退回随机。 */
+  const offX=x=> x<camX-24 || x>camX+W+24;
+  const offY=y=> y<camY-24 || y>camY+H+24;
+  const okSides=[];
+  if(offY(T)) okSides.push(0);
+  if(offX(R)) okSides.push(1);
+  if(offY(B)) okSides.push(2);
+  if(offX(L)) okSides.push(3);
+  const side=okSides.length? okSides[(Math.random()*okSides.length)|0] : (Math.random()*4)|0;
+  if(side===0) return {x:rnd(L,R), y:T};
+  if(side===1) return {x:R,       y:rnd(T,B)};
+  if(side===2) return {x:rnd(L,R), y:B};
+  return {x:L, y:rnd(T,B)};
 }
 function spawnEnemy(type,x,y){
   if(enemies.length>180) return null;  // 回退：接近最初版的同屏敌人数
@@ -2676,7 +2964,8 @@ function spawnBoss(){
   const bhp=Math.round(d.hp*mul*bossHpScale(wave)*D.hp);
   bossIndex++;
   boss={ id:uid++, boss:true, kind, name:d.name, alive:true,
-    x:W/2, y:-90, vx:0, vy:0, r:d.r, col:d.col, shape:d.shape,
+    /* 从玩家正上方入场（不再固定世界中线），大地图下 Boss 也能找到你 */
+    x:clamp(player.x,140,WW-140), y:clamp(camY-190,-190,WH-200), vx:0, vy:0, r:d.r, col:d.col, shape:d.shape,
     maxHp:bhp, hp:bhp,
     /* 撞击伤害：旧版 26×1.9≈49，一次去掉半血，是"太难"的主要来源之一 */
     dmg:26*Math.min(1.9,cfg.dmgMul)*D.contact, rot:0, flash:0, entry:2.0, phase:1, timer:0,
@@ -2693,11 +2982,11 @@ function spawnBoss(){
   if(D.ult>0) player.ult=Math.min(player.ultMax, player.ult+D.ult);
   if(D.heal>0) player.hp=Math.min(player.maxHp, player.hp+player.maxHp*D.heal);
   Audio_.warn(); dangerPulse=1.6; flashScreen=Math.max(flashScreen,0.22);
-  addText(W/2,H*0.24,'⚠ '+d.name+' 接近',d.col,30,1.9,true);
-  addText(W/2,H*0.24+34,
+  addText(camX+W/2,camY+H*0.24,'⚠ '+d.name+' 接近',d.col,30,1.9,true);
+  addText(camX+W/2,camY+H*0.24+34,
     'BOSS 来袭 · '+D.label+' 难度'+(D.shield>0?' · 已注入护盾':' · 无补给'),
     D.col, 15, 2.1, true);
-  ring(W/2,H*0.24,260,d.col,0.8);
+  ring(camX+W/2,camY+H*0.24,260,d.col,0.8);
 }
 function bossUpdate(dt){
   const b=boss;
@@ -2731,12 +3020,14 @@ function bossUpdate(dt){
       boss=null;
       /* 击杀后隔一段时间再来下一个：标准局 88 秒 / 快速局 52 秒 */
       nextBossAt=time+(gameMode==='quick'?45:76);
-      addText(W/2,H*0.30,'区域肃清 · 下一位来袭',[150,240,255],20,1.8,true);
+      addText(camX+W/2,camY+H*0.30,'区域肃清 · 下一位来袭',[150,240,255],20,1.8,true);
     }
     return;
   }
   if(b.entry>0){
-    b.entry-=dt; b.y=lerp(b.y,H*0.28,1-Math.pow(0.001,dt));
+    /* v10.7.0 修复：入场落点原来写的是屏幕坐标 H*0.28，大地图下 Boss 会飞到
+       「世界顶部」而不是「你头顶」→ 进场后直接消失在你视野外。改成相机坐标。 */
+    b.entry-=dt; b.y=lerp(b.y,camY+H*0.28,1-Math.pow(0.001,dt));
     return;
   }
   const p=player;
@@ -2772,8 +3063,8 @@ function bossUpdate(dt){
   const want = b.kind===4 ? (dist>420?0.6:(dist<300?-0.6:0)) : (dist>320?1:(dist<200?-0.8:0));
   b.vx=lerp(b.vx,ux*spd*want,1-Math.pow(0.06,dt));
   b.vy=lerp(b.vy,uy*spd*want,1-Math.pow(0.06,dt));
-  b.x=clamp(b.x+b.vx*dt, b.r+10, W-b.r-10);
-  b.y=clamp(b.y+b.vy*dt, b.r+10, H-b.r-10);
+  b.x=clamp(b.x+b.vx*dt, b.r+10, WW-b.r-10);
+  b.y=clamp(b.y+b.vy*dt, b.r+10, WH-b.r-10);
   // 攻击
   b.timer+=dt;
   const kind=b.kind;
@@ -2858,8 +3149,8 @@ function mirrorAttack(b,dt){
     b.echoes.push({x:b.x,y:b.y,t:2.7,a:Math.random()*TAU,cd:0.45});
     if(b.echoes.length>3) b.echoes.shift();
     const a=Math.random()*TAU, r=rnd(270,370);
-    b.x=clamp(p.x+Math.cos(a)*r, b.r+10, W-b.r-10);
-    b.y=clamp(p.y+Math.sin(a)*r, b.r+10, H-b.r-10);
+    b.x=clamp(p.x+Math.cos(a)*r, b.r+10, WW-b.r-10);
+    b.y=clamp(p.y+Math.sin(a)*r, b.r+10, WH-b.r-10);
     b.vx=0; b.vy=0;
     ring(b.x,b.y,b.r*2.6,b.col,0.55);
     emit(b.x,b.y,20,{smin:60,smax:280,lmin:.25,lmax:.6,sizmin:2,sizmax:4.2,col:b.col,drag:2});
@@ -2903,6 +3194,8 @@ function mirrorAttack(b,dt){
 function tideAttack(b,dt){
   b.atkCd-=dt;
   if(b.atkCd>0) return;
+  /* v10.7.0：弹墙改为贴着「当前视口」四边生成（原来写死 0..W / 0..H，
+     大地图下会变成贴在世界左上角扫一排，玩家根本碰不到）。 */
   const vertical=Math.random()<0.5;
   const span=vertical?H:W;
   const gapW=b.phase===1?200:b.phase===2?155:118;
@@ -2911,20 +3204,22 @@ function tideAttack(b,dt){
   const sp=200+b.phase*22;
   if(vertical){
     for(let i=0;i<n;i++){
-      const y=i/n*H;
-      if(y>gapStart && y<gapStart+gapW) continue;
-      bossBullet(-20,y,0,sp,6,10);
-      if(b.phase>=2) bossBullet(W+20,y,Math.PI,sp,5,9);
+      const t=i/n*H;
+      if(t>gapStart && t<gapStart+gapW) continue;
+      const y=camY+t;
+      bossBullet(camX-20,y,0,sp,6,10);
+      if(b.phase>=2) bossBullet(camX+W+20,y,Math.PI,sp,5,9);
     }
-    addText(60, gapStart+gapW/2, '⇢ 缺口', [120,255,220], 16, 1.2, true);
+    addText(camX+60, camY+gapStart+gapW/2, '⇢ 缺口', [120,255,220], 16, 1.2, true);
   }else{
     for(let i=0;i<n;i++){
-      const x=i/n*W;
-      if(x>gapStart && x<gapStart+gapW) continue;
-      bossBullet(x,-20,Math.PI/2,sp,6,10);
-      if(b.phase>=2) bossBullet(x,H+20,-Math.PI/2,sp,5,9);
+      const t=i/n*W;
+      if(t>gapStart && t<gapStart+gapW) continue;
+      const x=camX+t;
+      bossBullet(x,camY-20,Math.PI/2,sp,6,10);
+      if(b.phase>=2) bossBullet(x,camY+H+20,-Math.PI/2,sp,5,9);
     }
-    addText(gapStart+gapW/2, 60, '⇣ 缺口', [120,255,220], 16, 1.2, true);
+    addText(camX+gapStart+gapW/2, camY+60, '⇣ 缺口', [120,255,220], 16, 1.2, true);
   }
   ring(b.x,b.y,b.r*2.6,b.col,0.42);
   b.atkCd=b.phase===1?2.6:b.phase===2?2.1:1.7;
@@ -2942,7 +3237,7 @@ function riftAttack(b,dt){
     const n=2+(b.phase>=2?1:0);
     for(let i=0;i<n;i++){
       const a=Math.random()*TAU, r=rnd(230,430);
-      const rx=clamp(p.x+Math.cos(a)*r,70,W-70), ry=clamp(p.y+Math.sin(a)*r,70,H-70);
+      const rx=clamp(p.x+Math.cos(a)*r,70,WW-70), ry=clamp(p.y+Math.sin(a)*r,70,WH-70);
       b.rifts.push({x:rx,y:ry,t:b.riftT+0.4});
       ring(rx,ry,96,b.col,0.55);
       emit(rx,ry,14,{smin:30,smax:150,lmin:.3,lmax:.7,sizmin:1.6,sizmax:3.4,col:b.col,drag:2});
@@ -3820,7 +4115,7 @@ function readInput(dt){
     ax=player.x+lastAimX*300; ay=player.y+lastAimY*300; stickMag=0;
   }
   if(!ax && !ay){
-    if(hasMouse && !usingTouch){ ax=mouseX; ay=mouseY; }
+    if(hasMouse && !usingTouch){ ax=mouseX+camX; ay=mouseY+camY; }   // 鼠标存屏幕坐标 → 换成世界坐标
     else {
       // 无有效摇杆输入（单摇杆模式 / 键盘）→ 自动索敌最近敌人
       let best=null,bd=1e9;
@@ -3886,6 +4181,8 @@ const TUT=[
    when:()=>player && player.unlocked.filter(Boolean).length>1, done:()=>tutBoxSeen>=1, max:11, spot:'weapon'},
   {id:'swap', text:'换枪：按 E 循环切换', sub:'手机短按 ⋔ 循环 · 长按弹出四扇区轮盘',
    when:()=>player && player.unlocked.filter(Boolean).length>1, done:()=>tutSwapped>0, max:12, anchor:'swap'},
+  {id:'cover', text:'掩体挡子弹 · 也能躲弹幕', sub:'但你的子弹同样会被挡 · 敌人是悬浮的，会直接压过来，别蹲死',
+   when:()=>time>20, done:()=>false, max:9, anchor:'top'},
   {id:'evo',  text:'武器可进化', sub:'左下角进度条：前段需专属被动，后段靠累计击杀',
    when:()=>{const e=evolutionProgress(); return !!(e&&e.hasP&&e.k>0.5);},
    done:()=>tutEvoSeen>=1, max:16, anchor:'top'},
@@ -3964,7 +4261,7 @@ function update(dt){
   time+=dt;
   const nw=Math.floor(time/60)+1;
   if(nw!==wave){ wave=nw; bannerWave=wave; bannerT=2.2; killsInWave=0; burstDone=false;
-    if(sandbox && wave>=2){ sandbox=false; addText(W/2,H*0.3,'热身结束',[150,255,200],20,1.5,true); }
+    if(sandbox && wave>=2){ sandbox=false; addText(camX+W/2,camY+H*0.3,'热身结束',[150,255,200],20,1.5,true); }
     Audio_.tone({type:'triangle',f1:520,f2:880,dur:0.24,gain:0.07,atk:0.01});
   }
   bannerT=Math.max(0,bannerT-dt);
@@ -4020,8 +4317,17 @@ function update(dt){
     p.vy=lerp(p.vy, moveY*sp, 1-Math.pow(0.0006,dt));
   }
   p.x+=p.vx*dt; p.y+=p.vy*dt;
-  if(p.x<p.r){p.x=p.r;p.vx*=-0.25;} if(p.x>W-p.r){p.x=W-p.r;p.vx*=-0.25;}
-  if(p.y<p.r){p.y=p.r;p.vy*=-0.25;} if(p.y>H-p.r){p.y=H-p.r;p.vy*=-0.25;}
+  if(p.x<p.r){p.x=p.r;p.vx*=-0.25;} if(p.x>WW-p.r){p.x=WW-p.r;p.vx*=-0.25;}
+  if(p.y<p.r){p.y=p.r;p.vy*=-0.25;} if(p.y>WH-p.r){p.y=WH-p.r;p.vy*=-0.25;}
+  coverPush(p);                    // v10.7.0：掩体挡住走位（可贴边滑行）
+  /* v10.7.0 摄像机：跟随玩家，并按准星方向给一点提前量（最多 140px），
+     指数平滑避免急停时画面「弹一下」；最后夹回世界范围。 */
+  {
+    const lx=clamp((aimX-p.x)*0.16,-140,140), ly=clamp((aimY-p.y)*0.16,-140,140);
+    const tx=clamp(p.x+lx-W/2,0,WW-W), ty=clamp(p.y+ly-H/2,0,WH-H);
+    const k=1-Math.pow(0.0005,dt);
+    camX+=(tx-camX)*k; camY+=(ty-camY)*k;
+  }
   const ta=Math.atan2(aimY-p.y, aimX-p.x);
   let da=ta-p.angle; while(da>Math.PI)da-=TAU; while(da<-Math.PI)da+=TAU;
   p.angle+=da*Math.min(1,dt*22);
@@ -4079,7 +4385,7 @@ function update(dt){
       for(let k=0;k<n && enemies.length<cap;k++){
         const q=spawnPos(); spawnEnemy(pickType(wave),q.x,q.y);
       }
-      addText(W/2,H*0.34,'⚠ 压力上升',[255,150,110],20,1.4,true);
+      addText(camX+W/2,camY+H*0.34,'⚠ 压力上升',[255,150,110],20,1.4,true);
       Audio_.tone({type:'sawtooth',f1:180,f2:420,dur:0.35,gain:0.08,atk:0.01});
     }
   }
@@ -4179,6 +4485,7 @@ function update(dt){
       }
     }
     e.x+=e.vx*edt; e.y+=e.vy*edt;
+    coverPushEnemy(e);   // v10.8.1：掩体挡住怪物（之前只挡玩家和子弹）
     /* 轻微分离：20Hz 时间节流。
        原实现是 ((sepTick+i)&3)===0 —— 注意 &3 是"每 4 步"不是每 3 步，
        60Hz 下即 15Hz、每次推力 26，每秒总冲量 15×26 = 390。
@@ -4257,18 +4564,24 @@ function update(dt){
       const sdt=dt/steps;
       for(let s=0;s<steps && !dead;s++){
         b.x+=b.vx*sdt; b.y+=b.vy*sdt;
-        if(b.x<-40||b.x>W+40||b.y<-40||b.y>H+40){
+        if(b.x<-40||b.x>WW+40||b.y<-40||b.y>WH+40){
           /* 弹射供弹：贴边界反弹一次，反弹后伤害 +20% 且可重新命中 */
           if(b.bounce>0){
             b.bounce=0;
-            if(b.x<-40||b.x>W+40) b.vx=-b.vx;
-            if(b.y<-40||b.y>H+40) b.vy=-b.vy;
-            b.x=clamp(b.x,-38,W+38); b.y=clamp(b.y,-38,H+38);
+            if(b.x<-40||b.x>WW+40) b.vx=-b.vx;
+            if(b.y<-40||b.y>WH+40) b.vy=-b.vy;
+            b.x=clamp(b.x,-38,WW+38); b.y=clamp(b.y,-38,WH+38);
             b.dmg*=1.20; b.hits.length=0;
             emit(b.x,b.y,6,{smin:40,smax:160,lmin:.15,lmax:.35,
               sizmin:1.3,sizmax:2.6,col:b.wcol||[130,250,255],drag:4});
             continue;
           }
+          dead=true; break;
+        }
+        /* v10.7.0 掩体：我方子弹也被挡住（掩体是双向的，不然就变成射击点） */
+        if(coverHit(b.x,b.y,b.r*0.5)){
+          emit(b.x,b.y,4,{smin:30,smax:110,lmin:.12,lmax:.28,
+            sizmin:1.1,sizmax:2.2,col:b.wcol||[255,200,120],drag:5});
           dead=true; break;
         }
         const list=gridQuery(b.x,b.y,b.r);
@@ -4310,7 +4623,11 @@ function update(dt){
     const b=ebullets[i];
     b.life-=edt;
     b.x+=b.vx*edt; b.y+=b.vy*edt;
-    let dead=b.life<=0||b.x<-30||b.x>W+30||b.y<-30||b.y>H+30;
+    let dead=b.life<=0||b.x<-30||b.x>WW+30||b.y<-30||b.y>WH+30;
+    if(!dead && coverHit(b.x,b.y,b.r*0.5)){       // v10.7.0：敌弹也被掩体吸收
+      emit(b.x,b.y,4,{smin:30,smax:110,lmin:.12,lmax:.28,
+        sizmin:1.1,sizmax:2.2,col:b.col||[255,180,120],drag:5}); dead=true;
+    }
     if(!dead){
       const dx=p.x-b.x, dy=p.y-b.y, rr=p.r+b.r-1;
       if(dx*dx+dy*dy<=rr*rr){
@@ -4416,17 +4733,55 @@ function update(dt){
    只用预烘焙 sprite，不建渐变、不分配对象；低画质降为 1 团。 */
 /* 回退：极光带整层移除。最初版的背景只有一张离屏烘焙的星空/星云/网格，
    每帧只 drawImage 一次，菜单和战斗都不再叠加三团全屏 lighter 光斑。 */
+/* v10.7.0 世界边框：贴着真实世界边界画，玩家走到边上就能看出来「到头了」 */
+function drawWorldFrame(){
+  ctx.strokeStyle='rgba(255,200,110,0.34)'; ctx.lineWidth=4;
+  ctx.strokeRect(2,2,WW-4,WH-4);
+  ctx.strokeStyle='rgba(255,200,110,0.10)'; ctx.lineWidth=1;
+  ctx.strokeRect(16,16,WW-32,WH-32);
+}
+/* v10.7.0 掩体绘制：只画视野内的（视野外直接跳过，12 个掩体几乎零成本）。
+   视觉语言与元旦金红皮肤一致：深色底座 + 金色顶边 + 斜纹（表示实心）。 */
+function drawCovers(){
+  for(let i=0;i<COVERS.length;i++){
+    const c=COVERS[i];
+    if(c.x+c.w<camX-40||c.x>camX+W+40||c.y+c.h<camY-40||c.y>camY+H+40) continue;
+    ctx.fillStyle='rgba(22,10,14,0.92)';
+    ctx.fillRect(c.x,c.y,c.w,c.h);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(c.x,c.y,c.w,c.h); ctx.clip();
+    ctx.strokeStyle='rgba(255,190,110,0.10)'; ctx.lineWidth=6;
+    for(let d=-c.h;d<c.w;d+=18){
+      ctx.beginPath(); ctx.moveTo(c.x+d,c.y+c.h); ctx.lineTo(c.x+d+c.h,c.y); ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle='rgba(255,200,120,0.26)';        // 顶面高光
+    ctx.fillRect(c.x,c.y,c.w,4);
+    ctx.strokeStyle='rgba(255,200,110,0.60)'; ctx.lineWidth=2;
+    ctx.strokeRect(c.x+1,c.y+1,c.w-2,c.h-2);
+  }
+}
 function drawAurora(){}
 function render(){
   ctx.globalCompositeOperation='source-over';
   ctx.globalAlpha=1;
-  ctx.drawImage(bgCanvas,0,0,W,H);
+  /* v10.7.3 兜底：每帧先清空画布。背景本来是全覆盖的，但一旦任何一档画质下没盖满，
+     上一帧的残留就会永久留在屏幕上（「残影」）。清一次的开销可忽略，却杜绝再次发生。 */
+  ctx.clearRect(0,0,W,H);
+  drawBackground();          // v10.7.0：按摄像机平铺背景瓦片（屏幕空间）
   drawStarfield();
   drawAurora();
 
   ctx.save();
   const s=shake*store.shake;
   if(s>0.05 || camKickX||camKickY) ctx.translate(rnd(-s,s)+camKickX, rnd(-s,s)+camKickY);
+  /* v10.7.0：以下全部是世界坐标，统一平移 -cam 变成屏幕坐标；
+     末尾的 ctx.restore() 之后才轮到 HUD / 摇杆 / 屏闪等屏幕空间内容。 */
+  ctx.translate(-camX,-camY);
+  drawWorldFrame();
+  drawFloor();               // v10.8.0：世界地面纹理（裂纹 / 碎屑 / 分区虚线）
+  drawLandmarks();           // v10.8.0：每个扇区一个信标
+  drawCovers();
 
   // 冲击环
   ctx.globalCompositeOperation='lighter';
@@ -4691,7 +5046,10 @@ function render(){
       ctx.lineWidth=2;
       ctx.beginPath(); ctx.arc(p.x,p.y,p.r+7+(1-ia)*5,0,TAU); ctx.stroke();
     }
-    ctx.restore();
+    /* v10.7.2 修复：这里原来多出一个 ctx.restore()（早期删掉「能量核心 / 推进焰 /
+       护盾弧」时留下的残留）。它把 render() 顶部 ctx.save() 存下的「相机平移」
+       提前弹掉 → 之后的碎片 / 粒子 / 飘字全部退回屏幕坐标绘制，看起来就是
+       「残影 + 画面错位」。save/restore 必须严格配对，故删除。 */
   }
 
   drawDebris();
@@ -4746,24 +5104,26 @@ function render(){
 function drawOffscreenMarks(){
   if(state!==ST.PLAYING) return;
   const m=26;
-  const mark=(x,y,col)=>{
+  /* v10.7.0：目标用世界坐标，判定与投影都先换算成屏幕坐标（减 cam） */
+  const inView=(x,y)=> x>camX+8 && x<camX+W-8 && y>camY+8 && y<camY+H-8;
+  const mark=(wx,wy,col)=>{
+    const x=wx-camX, y=wy-camY;
     const cx=clamp(x, m, W-m), cy=clamp(y, m, H-m);
-    const a=Math.atan2(y-cy===0?y-H/2:y-H/2, x-cx===0?x-W/2:x-W/2);
+    const a=Math.atan2(y-H/2, x-W/2);
     ctx.save(); ctx.translate(cx,cy); ctx.rotate(a);
     ctx.fillStyle=rgba(col[0],col[1],col[2],0.9);
     ctx.beginPath(); ctx.moveTo(11,0); ctx.lineTo(-7,-7); ctx.lineTo(-7,7); ctx.closePath(); ctx.fill();
     ctx.restore();
   };
-  if(boss && boss.alive && boss.dying<=0 && (boss.y<0||boss.y>H||boss.x<0||boss.x>W)) mark(boss.x,boss.y,boss.col);
+  if(boss && boss.alive && boss.dying<=0 && !inView(boss.x,boss.y)) mark(boss.x,boss.y,boss.col);
   /* 蓄力中的狙击手用狙击色标出，玩家能提前知道危险方向 */
   for(let i=0;i<enemies.length;i++){ const e=enemies[i];
-    if(e.alive && e.ai==='snipe' && e.phase===1 &&
-       (e.x<0||e.x>W||e.y<0||e.y>H)) mark(e.x,e.y,SNIPE_COL); }
+    if(e.alive && e.ai==='snipe' && e.phase===1 && !inView(e.x,e.y)) mark(e.x,e.y,SNIPE_COL); }
   for(let i=0;i<enemies.length;i++){
     const e=enemies[i];
     if(!e.alive) continue;
     if(e.type!=='elite' && e.type!=='sniper') continue;
-    if(e.x>=0&&e.x<=W&&e.y>=0&&e.y<=H) continue;
+    if(inView(e.x,e.y)) continue;
     mark(e.x,e.y,e.col);
   }
 }
@@ -5115,6 +5475,96 @@ function bar(x,y,w,h,f,c1,c2){
   ctx.fillStyle=g; ctx.fillRect(x,y,w*clamp(f,0,1),h);
   ctx.strokeStyle='rgba(160,240,255,0.35)'; ctx.lineWidth=1; ctx.strokeRect(x-0.5,y-0.5,w+1,h+1);
 }
+/* ---------- v10.7.4：小地图（右上角，分数面板正下方） ----------
+   大地图 2880×1620 按 176×99 等比缩小：掩体 / 敌人 / Boss / 掉落 / 玩家 / 当前视野框。
+   纯屏幕空间元素（不随相机平移），只在战斗中绘制，几乎零开销（几十个 fillRect）。 */
+const MMAP={ x:W-22-176, y:152, w:176, h:Math.round(176*WH/WW) };  // y 起点：紧贴分数面板下沿（面板 12..124）
+let zoneCur=-1, zoneToastUntil=0;   // v10.8.0：当前扇区 / 换区提示到期时间
+function drawMinimap(){
+  if(state!==ST.PLAYING) return;
+  const M=MMAP, k=M.w/WW, x0=M.x, y0=M.y, w=M.w, h=M.h;
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=1;
+  hudGlass(x0-8, y0-24, w+16, h+36, [255,205,120], 0.62);
+  ctx.textBaseline='middle';
+  ctx.textAlign='left';
+  const zi=zoneIndexOf(player.x,player.y), Z=ZONES[zi];
+  ctx.font='800 9px system-ui,sans-serif';
+  ctx.fillStyle=rgba(Z.col[0],Z.col[1],Z.col[2],0.92);
+  ctx.fillText('▣ '+Z.id+' '+Z.name, x0-2, y0-15);
+  ctx.textAlign='right';
+  ctx.font='700 9px ui-monospace,monospace';
+  ctx.fillStyle='rgba(140,200,220,0.55)';
+  /* 画质 / 帧率提示以前挤在分数面板下方，现在并进地图标题右侧，顺便腾出位置 */
+  if(QUALITY.lv<2 || REFRESH.logicHz>60 || !REFRESH.detected) ctx.fillText(hzLabel(), x0+w+2, y0-15);
+  else ctx.fillText('SECTOR', x0+w+2, y0-15);
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0,y0,w,h); ctx.clip();
+  ctx.fillStyle='rgba(8,4,10,0.88)'; ctx.fillRect(x0,y0,w,h);
+  // 当前所在扇区：淡色高亮 + 分区线（和世界里的地面分区一一对应）
+  ctx.fillStyle=rgba(Z.col[0],Z.col[1],Z.col[2],0.11);
+  ctx.fillRect(x0+(zi%3)*ZONE_W*k, y0+(zi<3?0:1)*ZONE_H*k, ZONE_W*k, ZONE_H*k);
+  ctx.strokeStyle='rgba(255,205,130,0.13)'; ctx.lineWidth=1;
+  for(let i=1;i<3;i++){ const gx=Math.round(x0+ZONE_W*k*i)+0.5; ctx.beginPath(); ctx.moveTo(gx,y0); ctx.lineTo(gx,y0+h); ctx.stroke(); }
+  { const gy=Math.round(y0+ZONE_H*k)+0.5; ctx.beginPath(); ctx.moveTo(x0,gy); ctx.lineTo(x0+w,gy); ctx.stroke(); }
+  // 掩体（实心块）
+  ctx.fillStyle='rgba(255,200,120,0.34)';
+  for(let i=0;i<COVERS.length;i++){
+    const c=COVERS[i];
+    ctx.fillRect(x0+c.x*k, y0+c.y*k, Math.max(2,c.w*k), Math.max(2,c.h*k));
+  }
+  // 掉落：武器箱（亮金）与增益（暗橙）
+  for(let i=0;i<gems.length;i++){
+    const g=gems[i]; if(g.type<2) continue;
+    const s=g.type===5?3.4:2.4;
+    ctx.fillStyle = g.type===5 ? 'rgba(255,240,170,0.95)' : 'rgba(255,170,80,0.72)';
+    ctx.fillRect(x0+g.x*k-s/2, y0+g.y*k-s/2, s, s);
+  }
+  // 敌人
+  for(let i=0;i<enemies.length;i++){
+    const e=enemies[i]; if(!e.alive) continue;
+    const big = e.type==='elite' || !!e.affix;
+    const c=e.col||[255,90,110];
+    const s=big?3.4:2.2;
+    ctx.fillStyle = big ? 'rgba(255,130,150,0.95)' : rgba(c[0],c[1],c[2],0.80);
+    ctx.fillRect(x0+e.x*k-s/2, y0+e.y*k-s/2, s, s);
+  }
+  // Boss：大点 + 搏动光环
+  if(boss && boss.alive && boss.dying<=0 && !(boss.entry>0)){
+    const bx=x0+boss.x*k, by=y0+boss.y*k;
+    const pl=0.55+0.45*Math.sin(time*6);
+    ctx.fillStyle='rgba(255,95,65,0.96)';
+    ctx.beginPath(); ctx.arc(bx,by,3.6,0,TAU); ctx.fill();
+    ctx.strokeStyle=rgba(255,205,130,0.35+0.5*pl); ctx.lineWidth=1.2;
+    ctx.beginPath(); ctx.arc(bx,by,5.4+2.2*pl,0,TAU); ctx.stroke();
+  }
+  // 当前视野框
+  ctx.strokeStyle='rgba(120,225,255,0.42)'; ctx.lineWidth=1;
+  ctx.strokeRect(Math.round(x0+camX*k)+0.5, Math.round(y0+camY*k)+0.5, Math.round(W*k)-1, Math.round(H*k)-1);
+  // 玩家
+  const plx=x0+player.x*k, ply=y0+player.y*k;
+  ctx.fillStyle='rgba(150,252,255,0.98)';
+  ctx.beginPath(); ctx.arc(plx,ply,2.6,0,TAU); ctx.fill();
+  ctx.strokeStyle='rgba(150,252,255,0.32)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(plx,ply,5,0,TAU); ctx.stroke();
+  ctx.restore();
+
+  // 外框
+  ctx.strokeStyle='rgba(255,205,120,0.42)'; ctx.lineWidth=1.4;
+  ctx.strokeRect(x0+0.5,y0+0.5,w-1,h-1);
+  // 换区提示：进入新扇区时在地图下方闪一下名字
+  if(zoneCur!==zi){ zoneCur=zi; zoneToastUntil=time+2.4; }
+  const zLeft=zoneToastUntil-time;
+  if(zLeft>0){
+    const a=clamp(zLeft/0.5,0,1);
+    ctx.textAlign='right';
+    ctx.font='800 12px system-ui,sans-serif';
+    ctx.fillStyle=rgba(Z.col[0],Z.col[1],Z.col[2],a);
+    ctx.fillText('◈ 进入 '+Z.name+' · '+Z.id, x0+w+2, y0+h+22);
+  }
+  ctx.textBaseline='middle';
+}
 function drawHUD(){
   const p=player;
   ctx.globalCompositeOperation='source-over';
@@ -5200,7 +5650,7 @@ function drawHUD(){
   }
   /* 挑战面板：屏幕右上偏下，显示目标、进度、剩余时间、奖励 */
   if(challenge){
-    const cx=W-26, cy0=172;
+    const cx=W-26, cy0=MMAP.y+MMAP.h+52;   // v10.7.4：让小地图先占位置
     const urg=challenge.tLeft/challenge.tMax<0.3;
     ctx.textAlign='right';
     ctx.globalCompositeOperation='source-over';
@@ -5495,12 +5945,7 @@ function drawHUD(){
   }
   /* 画质档位 + 实际逻辑帧率：只在"不是满配"时提示，
      满配（高画质 + 185Hz）不打扰视线；高刷生效时让用户看得到收益 */
-  const notFull = QUALITY.lv<2 || REFRESH.logicHz>60 || !REFRESH.detected;
-  if(notFull){
-    ctx.fillStyle='rgba(140,200,220,0.45)';
-    ctx.font='700 11px system-ui,sans-serif';
-    ctx.fillText(hzLabel(), W-26, 138);
-  }
+  /* v10.7.4：画质 / 帧率提示移进小地图标题栏（见 drawMinimap），这里不再重复画 */
   // 波次横幅
   if(bannerT>0){
     const t=bannerT/2.2;
@@ -5581,10 +6026,13 @@ function drawHUD(){
       ctx.arc(W/2-16+i*16, by+20, 3, 0, TAU); ctx.fill();
     }
   }
+  drawMinimap();
   // 准星
   if(hasMouse && state===ST.PLAYING){
     ctx.globalCompositeOperation='lighter';
-    const x=aimX,y=aimY, spin=time*0.9;
+    /* v10.8.0 修复：aimX/aimY 是世界坐标（v10.7.0 起 = 鼠标 + cam），
+       这里在屏幕空间，必须减掉 camX/camY —— 否则准星整块跟着相机跑偏。 */
+    const x=aimX-camX, y=aimY-camY, spin=time*0.9;
     ctx.save();
     ctx.translate(x,y);
     ctx.rotate(spin);
@@ -5599,6 +6047,18 @@ function drawHUD(){
     ctx.moveTo(x,y-20);ctx.lineTo(x,y-6); ctx.moveTo(x,y+6);ctx.lineTo(x,y+20); ctx.stroke();
     ctx.fillStyle='rgba(230,255,255,0.95)';
     ctx.beginPath(); ctx.arc(x,y,1.8,0,TAU); ctx.fill();
+    /* 辅助瞄准会把准星往目标上拉一点（这是设计），此时在真实鼠标位置留一个
+       小十字，玩家能分辨「鼠标在哪」和「子弹往哪打」，不会以为准星坏了。 */
+    if(Math.hypot(aimX-camX-mouseX, aimY-camY-mouseY)>10){
+      const mx=mouseX, my=mouseY;
+      ctx.strokeStyle='rgba(160,230,255,0.45)'; ctx.lineWidth=1.2;
+      ctx.beginPath();
+      ctx.moveTo(mx-5,my); ctx.lineTo(mx-2,my); ctx.moveTo(mx+2,my); ctx.lineTo(mx+5,my);
+      ctx.moveTo(mx,my-5); ctx.lineTo(mx,my-2); ctx.moveTo(mx,my+2); ctx.lineTo(mx,my+5);
+      ctx.stroke();
+      ctx.strokeStyle='rgba(160,230,255,0.22)';
+      ctx.beginPath(); ctx.arc(mx,my,6,0,TAU); ctx.stroke();
+    }
     ctx.globalCompositeOperation='source-over';
   }
 }
@@ -6039,7 +6499,7 @@ function saveSnapshot(){
   try{ if(challenge) ch=JSON.parse(JSON.stringify(challenge)); }catch(e){ ch=null; }
   try{ pl=JSON.parse(JSON.stringify(player)); }catch(e){ pl=null; }
   return {
-    v:1, ver:LB_VER, at:Date.now(),
+    v:1, ver:LB_VER, at:Date.now(), ww:WW, wh:WH,
     mode:gameMode, diff:store.difficulty||'standard',
     time:time, wave:wave, score:score, kills:kills,
     spawnTimer:spawnTimer, pendingLevels:pendingLevels||0,
@@ -6113,6 +6573,17 @@ function applySnapshot(s){
     if(!Array.isArray(boss.rifts)) boss.rifts=[];
     if(!boss.col) boss.col=[255,120,120];
   }
+  /* v10.7.0：世界从 1280×720 放大到 2880×1620。v10.6.x 的老存档没写 ww，
+     坐标还是旧世界尺度 —— 按比例放大，否则读进来会全挤在左上角一小块。 */
+  if(!(typeof s.ww==='number' && s.ww>0)){
+    const sc=(o)=>{ if(o&&typeof o==='object'&&typeof o.x==='number'&&typeof o.y==='number'){ o.x*=WW/W; o.y*=WH/H; } };
+    sc(player);
+    for(let i=0;i<enemies.length;i++) sc(enemies[i]);
+    for(let i=0;i<gems.length;i++) sc(gems[i]);
+    if(boss){ sc(boss); if(Array.isArray(boss.echoes)) boss.echoes.forEach(sc); if(Array.isArray(boss.rifts)) boss.rifts.forEach(sc); }
+  }
+  /* 读档后摄像机直接对准玩家（不要从旧位置慢慢滑过去） */
+  camX=clamp(player.x-W/2,0,WW-W); camY=clamp(player.y-H/2,0,WH-H);
   /* 读档进来不再重播教程，直接从战斗继续 */
   tutActive=null; tutQueue=[]; tutHeadWait=0;
   hideUI();
@@ -6418,7 +6889,7 @@ function refreshMenu(){
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.6.1 · 元旦特别款</b></span>
+      <span>BUILD <b>v10.8.1 · 掩体挡怪</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
       <span id="lbNet">排行榜 <b>${lbNetLabel}</b></span>
@@ -6610,6 +7081,7 @@ const HELP_PAGES=[
   {t:'瞄准与开火', ico:'◎', d:'鼠标移动瞄准，左键/空格开火。手机端右屏按住瞄准即自动开火，松手会保留最后朝向继续射击。'},
   {t:'辅助瞄准', ico:'⊕', d:'准星靠近敌人时产生吸附，可在"操作设置"中调为 关/低/中/高。摇杆推得越满吸附越弱。'},
   {t:'冲刺', ico:'⇢', d:'Shift / 右键 / 底部冲刺键。有 0.18 秒无敌帧。手机端也可在移动区快速双击触发。'},
+  {t:'大地图与掩体', ico:'▤', d:'战场比一屏大：摄像机跟着你走，走到最外圈就是世界边界。场上有 12 块掩体 —— 它们挡住你的走位，也挡住子弹：敌弹（含 Boss 弹幕）会被挡下，但你的子弹同样会被挡。敌人是悬浮机械体，不会被掩体挡住也不会绕路，贴脸怪照样能撞到你，所以掩体是「躲一轮弹幕再露头输出」，不是安全屋。'},
   {t:'换枪与武器箱', ico:'⋔', d:'E 键循环切换；手机短按换枪键循环，长按弹出轮盘拖选。换枪有 0.12 秒上膛。武器箱：第一次捡到新枪会自动装备，之后捡到已拥有的枪只补弹药（经验 + 分数），不会再强行切走你手上的武器。'},
   {t:'大招 · 超新星', ico:'✸', d:'击杀积攒能量，满后按 Q 或点击大招键释放，清空全场弹幕并造成范围伤害。'},
   {t:'升级与变异', ico:'◈', d:'升级时三选一。除数值词条外还有"变异"词条——带正面与代价，会改变打法而非只是改数字。'},
@@ -6779,7 +7251,7 @@ function showGameOver(){
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.6.1';
+const LB_API='/api/scores', LB_VER='10.8.1';
 let runId='', lastRun=null, lbOpen=false;
 let lbProbeDone=false, lbOnline=null, lbReqToken=0, lbNetLabel='检测中';
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
@@ -7053,7 +7525,7 @@ addEventListener('visibilitychange',()=>{
 });
 
 /* ---------- 启动 ---------- */
-buildBg(); buildVignette();
+buildBg(); buildVignette(); buildFloor();   // v10.8.0：地面纹理只建一次
 /* 移动端起步用"中"画质：多数手机 GPU 在满屏辉光下撑不住 60fps 起步，
    自适应会在跑稳后把它升回高，比一开始卡一下再降下来体验更好 */
 if(store.qualLock){ QUALITY.locked=true; QUALITY.lv=clamp(store.qualLv|0,0,2); }
@@ -7068,7 +7540,9 @@ raf=requestAnimationFrame(frame);
 // 菜单背景缓慢飘动的装饰粒子：降低稳态数量与生成频率，首屏不再与页面呈现争资源
 setInterval(()=>{
   if(firstFrameDone && state===ST.MENU && pCount<40 && !document.hidden){
-    emit(rnd(0,W),rnd(0,H),1,{raw:true,smin:6,smax:26,lmin:1.6,lmax:3.4,sizmin:0.8,sizmax:2.1,
+    /* v10.7.0 修复：粒子是世界坐标（render 里整体 -cam 平移），必须按当前视口发射，
+       否则主菜单的飘粒子会被相机平移到屏幕外、看不见。 */
+    emit(camX+rnd(0,W),camY+rnd(0,H),1,{raw:true,smin:6,smax:26,lmin:1.6,lmax:3.4,sizmin:0.8,sizmax:2.1,
       col:[255,180,90],drag:0.15});
   }
 },320);
