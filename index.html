@@ -1072,20 +1072,31 @@ const CFG={
    默认 standard 就是"比旧版明显好打"的一档，老玩家可选 hard 找回原味。
    ============================================================ */
 const DIFFICULTY={
-  casual:{key:'casual', label:'休闲', ico:'❋', col:[130,255,190],
+  /* ⚠️ v10.8.2 起整体降一级命名：casual=练手 / standard=简单 / hard=普通 / brutal=困难（新增）。
+     注意 key 名（casual/standard/hard）是历史遗留的，**已经不等于中文档名**，故意不改：
+     线上排行榜 167 条记录的 difficulty 字段存的就是这三个 key，只要把 key 的中文标签整体降一级，
+     老记录就自动跟着「降级」（硬核→普通、标准→简单、休闲→练手），
+     不需要改 D1、不需要跑迁移 SQL、也不用重新提交任何东西。
+     每一档的数值（hp/bulletDmg/atkMul/contact/addCap/overAt/补给）保持原来那套不动。 */
+  casual:{key:'casual', label:'练手', ico:'❋', col:[130,255,190],
     hp:0.62, bulletDmg:0.52, atkMul:0.66, contact:0.50, addCap:0.22,
     overAt:38, shield:55, ult:45, heal:0.22,
-    desc:'弹幕更稀、伤害更低，入场送护盾与大招能量'},
-  standard:{key:'standard', label:'标准', ico:'◆', col:[140,235,255],
+    desc:'原「休闲」档：弹幕更稀、伤害更低，入场送护盾与大招能量'},
+  standard:{key:'standard', label:'简单', ico:'◆', col:[140,235,255],
     hp:0.80, bulletDmg:0.70, atkMul:0.80, contact:0.68, addCap:0.32,
     overAt:48, shield:36, ult:28, heal:0.14,
-    desc:'保留全部机制，但给足反应窗口与容错'},
-  hard:{key:'hard', label:'硬核', ico:'✦', col:[255,150,120],
+    desc:'原「标准」档：保留全部机制，但给足反应窗口与容错'},
+  hard:{key:'hard', label:'普通', ico:'✦', col:[255,150,120],
     hp:1.00, bulletDmg:1.00, atkMul:1.00, contact:1.00, addCap:0.45,
     overAt:70, shield:0, ult:0, heal:0,
-    desc:'旧版原味：满密度弹幕、无入场补给'}
+    desc:'原「硬核」档：满密度弹幕、无入场补给 · 每 5 位 BOSS 出一只超级 BOSS'},
+  /* 新增：比原「硬核」更狠一档。只动 Boss 战的五个系数 + 过载阈值，机制不变。 */
+  brutal:{key:'brutal', label:'困难', ico:'✹', col:[255,80,90],
+    hp:1.40, bulletDmg:1.30, atkMul:1.20, contact:1.30, addCap:0.60,
+    overAt:80, shield:0, ult:0, heal:0,
+    desc:'新增档：Boss 血量 +40%、弹伤 +30%、出手快 20%、撞击 +30%，无入场补给 · 每 5 位 BOSS 出一只超级 BOSS'}
 };
-const DIFF_ORDER=['casual','standard','hard'];
+const DIFF_ORDER=['casual','standard','hard','brutal'];
 function DF(){ return DIFFICULTY[store.difficulty] || DIFFICULTY.standard; }
 function diffLabel(){ const d=DF(); return d.ico+' '+d.label; }
 function cycleDifficulty(){
@@ -2341,6 +2352,19 @@ const WEEKLY_BEST = {
   date:  '11.28'
 };
 const CHANGELOG = [
+  { v:'v10.9.0', d:'12.30', t:'普通 / 困难档新增「超级 BOSS」', items:[
+    '普通、困难两档新增：每遇到 5 位 BOSS，第 5 / 10 / 15 … 位就是「超限」超级 BOSS —— 名字带 ★ 超限 前缀、体型更大、周围有金色旋转外环',
+    '超级 BOSS 数值：血量 ×2.0、撞伤 ×1.25、出手节奏 ×1.3（弹幕更密更快），击杀分数 ×3；弹幕结构仍是它自己那套，不换招式',
+    '下一位轮到超级位时，屏幕上方 20 秒预警会从「⚠ BOSS 来袭」变成金色的「★ 超级 BOSS 来袭」，入场时也有专属提示与金色警示环',
+    '难度档位只影响 Boss 战，所以练手 / 简单两档完全没有超级 BOSS；菜单的模式条新增「超级 BOSS」标识',
+    '顺手修了个老 bug：过载后的增伤倍率写死了 70s 当起点，练手 / 简单档在 38s / 48s 就过载 → 倍率变成负数 → 子弹打 Boss 反而给 Boss 回血。现在按当前档位的过载阈值算',
+  ]},
+  { v:'v10.8.2', d:'12.30', t:'难度整体降一档 + 新增「困难」', items:[
+    '四档难度：练手 / 简单 / 普通 / 困难。原来的休闲→练手、标准→简单、硬核→普通，数值一个字没动，只是整体改名降一档',
+    '新增最难档「困难」：Boss 血量 +40%、弹幕伤害 +30%、出手快 20%、撞击 +30%、陪刷小怪上限 45%→60%，依然无入场补给',
+    '排行榜里老记录也跟着降级：原来标「硬核」的那 21 条现在显示「普通」，标「标准」的 142 条显示「简单」——不用重存数据，界面上直接生效',
+    '排行榜难度筛选新增「困难」，菜单 / 暂停里的难度条变成 4 格',
+  ]},
   { v:'v10.8.1', d:'12.30', t:'怪物不再穿掩体', items:[
     '修复：怪物能直接穿过掩体 —— 掩体碰撞之前只作用在玩家和子弹上，敌人的移动是直接改坐标，没有任何碰撞。现在敌人也会被掩体挡住',
     '敌人撞到掩体时会贴着边缘绕过去，不会一整排顶着掩体正面原地抖动',
@@ -2952,6 +2976,14 @@ const BOSS_DEF=[
 ];
 /* 登场顺序：先基础三型，再三个新机制，最后 OMEGA 压轴；之后循环并叠血量 */
 const BOSS_ORDER=[0,1,2,4,5,6,3];
+/* v10.9.0「超级 BOSS」：只在 普通(hard) / 困难(brutal) 两档启用。
+   每遇到 SUPER_BOSS_EVERY 位 BOSS，那一位就是「超限」形态（第 5 / 10 / 15 … 位）：
+   血量 ×2.0、体型 ×1.18、撞伤 ×1.25、出手节奏 ×1.3、击杀分数 ×3，机制与原来同一位 Boss 一致。 */
+const SUPER_BOSS_EVERY=5;
+const SUPER_BOSS={hp:2.0, r:1.18, dmg:1.25, atk:1.3, score:3};
+function superBossOn(){ const k=DF().key; return k==='hard'||k==='brutal'; }
+/* i = 第几位 BOSS（0 起，即 spawnBoss 里的 bossIndex）→ 第 (i+1) 位是不是超级位 */
+function isSuperBossSlot(i){ return superBossOn() && ((i+1)%SUPER_BOSS_EVERY===0); }
 let bossIndex=0, nextBossAt=0;
 function spawnBoss(){
   const cfg=waveCfg(wave);
@@ -2961,15 +2993,17 @@ function spawnBoss(){
   const lap=Math.floor(bossIndex/BOSS_ORDER.length);
   const mul=1+lap*0.45;
   const D=DF();
-  const bhp=Math.round(d.hp*mul*bossHpScale(wave)*D.hp);
+  const sup=isSuperBossSlot(bossIndex);   // v10.9.0：第 5/10/15… 位 → 超级 BOSS（仅普通/困难档）
+  const bhp=Math.round(d.hp*mul*bossHpScale(wave)*D.hp*(sup?SUPER_BOSS.hp:1));
+  const bname=(sup?'★ 超限 · ':'')+d.name;
   bossIndex++;
-  boss={ id:uid++, boss:true, kind, name:d.name, alive:true,
+  boss={ id:uid++, boss:true, kind, super:sup, name:bname, alive:true,
     /* 从玩家正上方入场（不再固定世界中线），大地图下 Boss 也能找到你 */
-    x:clamp(player.x,140,WW-140), y:clamp(camY-190,-190,WH-200), vx:0, vy:0, r:d.r, col:d.col, shape:d.shape,
+    x:clamp(player.x,140,WW-140), y:clamp(camY-190,-190,WH-200), vx:0, vy:0, r:Math.round(d.r*(sup?SUPER_BOSS.r:1)), col:d.col, shape:d.shape,
     maxHp:bhp, hp:bhp,
     /* 撞击伤害：旧版 26×1.9≈49，一次去掉半血，是"太难"的主要来源之一 */
-    dmg:26*Math.min(1.9,cfg.dmgMul)*D.contact, rot:0, flash:0, entry:2.0, phase:1, timer:0,
-    atkCd:1.6, spiralA:0, dying:0, xp:70, score:1200+bossIndex*180,
+    dmg:26*Math.min(1.9,cfg.dmgMul)*D.contact*(sup?SUPER_BOSS.dmg:1), rot:0, flash:0, entry:2.0, phase:1, timer:0,
+    atkCd:1.6, spiralA:0, dying:0, xp:70, score:Math.round((1200+bossIndex*180)*(sup?SUPER_BOSS.score:1)),
     age:0, over:false, echoes:[], rifts:[], blinkT:1.2, riftT:0.6 };
   /* 战斗期间不再排下一个；击杀后由 bossUpdate 重新排期 */
   nextBossAt=Infinity;
@@ -2982,11 +3016,18 @@ function spawnBoss(){
   if(D.ult>0) player.ult=Math.min(player.ultMax, player.ult+D.ult);
   if(D.heal>0) player.hp=Math.min(player.maxHp, player.hp+player.maxHp*D.heal);
   Audio_.warn(); dangerPulse=1.6; flashScreen=Math.max(flashScreen,0.22);
-  addText(camX+W/2,camY+H*0.24,'⚠ '+d.name+' 接近',d.col,30,1.9,true);
+  addText(camX+W/2,camY+H*0.24,'⚠ '+bname+' 接近',d.col,30,1.9,true);
   addText(camX+W/2,camY+H*0.24+34,
-    'BOSS 来袭 · '+D.label+' 难度'+(D.shield>0?' · 已注入护盾':' · 无补给'),
+    (sup?'★ 超级 BOSS 来袭':'BOSS 来袭')+' · '+D.label+' 难度'+(D.shield>0?' · 已注入护盾':' · 无补给'),
     D.col, 15, 2.1, true);
   ring(camX+W/2,camY+H*0.24,260,d.col,0.8);
+  /* 超级 BOSS：多一圈金色警示环 + 二段文字，让玩家一眼知道这波不一样 */
+  if(sup){
+    addText(camX+W/2,camY+H*0.24+62,'第 '+bossIndex+' 位 BOSS · 超限形态（HP ×'+SUPER_BOSS.hp.toFixed(1)+'）',[255,215,120],16,2.4,true);
+    ring(camX+W/2,camY+H*0.24,360,[255,215,120],1.05);
+    flashScreen=Math.max(flashScreen,0.34);
+    shake=Math.max(shake,10*store.shake);
+  }
 }
 function bossUpdate(dt){
   const b=boss;
@@ -3071,7 +3112,7 @@ function bossUpdate(dt){
   /* 攻击节奏缩放：只把缩放后的 dt 交给攻击逻辑（atkCd 递减、螺旋角、
      召唤计时都随之变慢），而 b.age / phase / 移动仍用真实 dt。
      这样"降频"不会连带拖慢过载计时或让 Boss 变木桩。 */
-  const adt=dt*DF().atkMul;
+  const adt=dt*DF().atkMul*(b.super?SUPER_BOSS.atk:1);   // v10.9.0：超级 BOSS 出手快 1.3 倍
   /* 机制型 Boss 各自走独立逻辑，与三种基础弹幕彻底区分 */
   if(kind===3){ omegaAttack(b,adt); return; }
   if(kind===4){ mirrorAttack(b,adt); return; }
@@ -4596,7 +4637,11 @@ function update(dt){
               dmg*=Math.pow(0.70, b.hits.length);
             if(e.boss){
               if(e.dying>0){ b.hits.push(e.id); if(b.hits.length>b.pierce) dead=true; continue; }
-              const ov = e.over ? 1+(e.age-70)*0.12 : 1;
+              /* v10.9.0 修复：这里原来硬编码 70s 当作过载起点，但过载阈值是按难度走的
+                 （练手 38 / 简单 48 / 普通 70 / 困难 80）。练手档 age 38 就 over 了、
+                 (age-70) 是负数 → ov < 0 → 子弹打 Boss 变成「给 Boss 回血」。
+                 改成读当前档位的 overAt 并夹到 ≥0。 */
+              const ov = e.over ? 1+Math.max(0,e.age-DF().overAt)*0.12 : 1;
               e.hp-=dmg*ov; e.flash=1;
               if(e.over && Math.random()<pStep(0.5)) emit(b.x,b.y,1,{smin:20,smax:120,lmin:.2,lmax:.45,
                 sizmin:1.4,sizmax:3,col:[255,150,90],drag:3});
@@ -4952,13 +4997,26 @@ function render(){
     let bc=c;
     if(b.over){
       /* 阈值必须读难度档位：上一轮把过载从 70s 提前到 48/38s 后，
-         这里仍硬编码 70，导致休闲/标准档过载后 (age-70) 为负，
+         这里仍硬编码 70，导致练手/简单档过载后 (age-70) 为负，
          lerp 出越界颜色，过载的泛红反馈在整场战斗里几乎看不见。 */
       const k=clamp((b.age-DF().overAt)*0.06,0,1);
       bc=[lerp(c[0],255,k*0.8), lerp(c[1],90,k*0.9), lerp(c[2],60,k*0.9)];
     }
     drawGlow(b.x,b.y,b.r*2.8,bc[0],bc[1],bc[2],0.4+b.flash*0.55+(b.over?0.25:0));
     ctx.globalCompositeOperation='source-over';
+    if(b.super){
+      /* v10.9.0：超级 BOSS 专属外环（旋转虚线环 + 3 段弧）。纯 stroke，没有 CSS 动画 */
+      ctx.save();
+      ctx.globalCompositeOperation='lighter';
+      ctx.strokeStyle=rgba(255,215,120,0.55); ctx.lineWidth=3;
+      ctx.setLineDash([b.r*0.52,b.r*0.34]); ctx.lineDashOffset=-time*44;
+      ctx.beginPath(); ctx.arc(b.x,b.y,b.r*1.5,0,TAU); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle=rgba(255,110,90,0.55); ctx.lineWidth=2.4;
+      const a0=time*1.9;
+      for(let i=0;i<3;i++){ ctx.beginPath(); ctx.arc(b.x,b.y,b.r*1.26,a0+i*TAU/3,a0+i*TAU/3+0.9); ctx.stroke(); }
+      ctx.restore();
+    }
     ctx.save(); ctx.translate(b.x,b.y); ctx.rotate(b.rot); ctx.scale(b.r,b.r);
     const path=SHAPE[b.shape];
     let cr=bc[0],cg=bc[1],cb=bc[2], f=b.flash;
@@ -5262,7 +5320,7 @@ const GUIDE_ITEMS=[
    keys:'被动显示，无按键', touch:'被动显示'},
   {id:'shield', n:2, name:'护盾条 · SHIELD', en:'SHIELD', color:'#5ac8ff', cond:true,
    where:'血量条正下方 · 蓝色细条',
-   desc:'额外吸收池：受伤时先扣护盾再扣血。来源有 Boss 战入场补给（休闲 / 标准档）、临时增益、部分升级词条。护盾破碎时会有文字提示。',
+   desc:'额外吸收池：受伤时先扣护盾再扣血。来源有 Boss 战入场补给（练手 / 简单档）、临时增益、部分升级词条。护盾破碎时会有文字提示。',
    keys:'被动显示', touch:'被动显示',
    condTxt:'只有获得护盾时才出现，平时看不到是正常的'},
   {id:'xp', n:3, name:'等级 / 经验条 · LV & XP', en:'LEVEL / EXP', color:'#3cffc8',
@@ -5631,8 +5689,10 @@ function drawHUD(){
     const blink=0.6+0.4*Math.sin(time*7);
     ctx.font='800 13px system-ui,sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillStyle=rgba(255,140,120,blink);
-    ctx.fillText('⚠ BOSS 来袭  '+left.toFixed(0)+'s', W/2, 78);
+    /* v10.9.0：下一位轮到超级位时，预警换成金色「超级 BOSS」 */
+    const supNext=isSuperBossSlot(bossIndex);
+    ctx.fillStyle=supNext?rgba(255,215,120,blink):rgba(255,140,120,blink);
+    ctx.fillText((supNext?'★ 超级 BOSS 来袭  ':'⚠ BOSS 来袭  ')+left.toFixed(0)+'s', W/2, 78);
   }
 
   // 连杀：中上偏下，带剩余时间条
@@ -6004,6 +6064,7 @@ function drawHUD(){
     ctx.font='700 10px system-ui,sans-serif';
     ctx.fillStyle=rgba(D.col[0],D.col[1],D.col[2],0.85);
     ctx.fillText('PHASE '+boss.phase+'/3   ·   '+D.ico+' '+D.label+
+      (boss.super?'   ·   ★ 超级':'')+
       (over?'   ·   ⚠ 核心过载':''), bx+bw+4, by-11);
     // 血条
     glowBar(bx,by,bw,14, boss.hp/boss.maxHp,
@@ -6883,13 +6944,14 @@ function refreshMenu(){
     <div class="modeRow">
       <span class="modeChip">模式 <b>标准生存</b></span>
       <span class="modeChip">快速局 <b>90s</b></span>
-      <span class="modeChip${D.key==='hard'?' hot':''}">BOSS 难度 <b>${D.ico} ${D.label}</b></span>
+      <span class="modeChip${D.key==='brutal'?' hot':''}">BOSS 难度 <b>${D.ico} ${D.label}</b></span>
+      <span class="modeChip${superBossOn()?' hot':''}">超级 BOSS <b>${superBossOn()?('每 '+SUPER_BOSS_EVERY+' 位'):'仅普通/困难'}</b></span>
     </div>
     <div class="diffTrack">
       ${DIFF_ORDER.map(k=>`<i class="${DIFFICULTY[k].key===D.key?'on':''}" title="${DIFFICULTY[k].label}"></i>`).join('')}
     </div>
     <div class="footBar">
-      <span>BUILD <b>v10.8.1 · 掩体挡怪</b></span>
+      <span>BUILD <b>v10.9.0 · 超级 BOSS</b></span>
       <span>单文件 · <b>零依赖</b></span>
       <span>BOSS <b>${BOSS_ORDER.length} 位</b></span>
       <span id="lbNet">排行榜 <b>${lbNetLabel}</b></span>
@@ -7251,7 +7313,7 @@ function showGameOver(){
    · 线上成功 → 显示全站名次；失败 → 静默降级为本机记录
    · 本地 file:// 打开时 fetch 必然失败，游戏本体完全不受影响
    ============================================================ */
-const LB_API='/api/scores', LB_VER='10.8.1';
+const LB_API='/api/scores', LB_VER='10.9.0';
 let runId='', lastRun=null, lbOpen=false;
 let lbProbeDone=false, lbOnline=null, lbReqToken=0, lbNetLabel='检测中';
 let lbFilter={mode:'all',diff:'all'}, lbReturn='menu';
@@ -7354,15 +7416,16 @@ function lbProbe(){
   }).catch(()=>{ lbOnline=false; lbSetNet('本机模式'); });
 }
 const LB_MODE_LABEL={standard:'标准',quick:'速通'};
-const LB_DIFF_LABEL={casual:'休闲',standard:'标准',hard:'硬核'};
+/* v10.8.2：标签整体降一级（key 不变 → 老记录自动降级） */
+const LB_DIFF_LABEL={casual:'练手',standard:'简单',hard:'普通',brutal:'困难'};
 function lbFilterBtns(){
   const row=(key,list,labels)=>list.map(v=>
     '<button class="ghost'+(lbFilter[key]===v?' on':'')+'" data-lbk="'+key+
     '" data-lbv="'+v+'">'+(labels[v]||v)+'</button>').join('');
   return '<div class="lbFilter">'+row('mode',['all','standard','quick'],
       {all:'全部模式',standard:'标准',quick:'速通'})+
-    row('diff',['all','casual','standard','hard'],
-      {all:'全部难度',casual:'休闲',standard:'标准',hard:'硬核'})+'</div>';
+    row('diff',['all','casual','standard','hard','brutal'],
+      {all:'全部难度',casual:'练手',standard:'简单',hard:'普通',brutal:'困难'})+'</div>';
 }
 function lbLocalRows(){
   const arr=(Array.isArray(store.lbLocal)?store.lbLocal:[]).slice()
@@ -7387,7 +7450,7 @@ function lbRowsHTML(items,filter){
       const me=it.name===name?' class="me"':'';
       const tags='<span class="lbTag'+(it.mode==='quick'?' quick':'')+'">'+
         escHtml(LB_MODE_LABEL[it.mode]||it.mode)+'</span> '+
-        '<span class="lbTag'+(it.difficulty==='hard'?' hard':'')+'">'+
+        '<span class="lbTag'+((it.difficulty==='hard'||it.difficulty==='brutal')?' hard':'')+'">'+
         escHtml(LB_DIFF_LABEL[it.difficulty]||it.difficulty)+'</span>';
       let dt='—';
       if(it.created_at){
